@@ -96,6 +96,26 @@ def _request(people, projected):
     )
 
 
+def _ready_play(d, play, contacts):
+    """Make a remaining supplier gap explicit without claiming a warm path."""
+    if play["kind"] != "Contact needed" or len(d.routes) != 1:
+        return play
+    org = d.routes[0]
+    if play["action"] != f"Identify a verified contact at {org} for {d.title}.":
+        return play  # A seller-suggested route must retain its own next move.
+    lead = next((p for p in contacts if key(p.organization) != key(org)), None)
+    if lead is None:
+        return play
+    return {
+        **play,
+        "kind": "Buyer contact",
+        "action": (
+            f"Start with {lead.name}, {lead.role} at {lead.organization}. "
+            f"Use the answer to decide whether to seek an introduction at {org}."
+        ),
+    }
+
+
 def _batch(items, coverage, roles, blocked_routes):
     """Exclude conflicts across cards. An existing result never funds another lookup."""
     from tools.target_approval_check import role_key
@@ -125,7 +145,7 @@ def _batch(items, coverage, roles, blocked_routes):
         result = coverage[d.id]
         contacts = tuple(p for p in result.contacts if clean(p, d.id))
         if result.ready and len(contacts) >= MIN_CONTACTS:
-            cards[d.id] = Card(d, play, "", contacts)
+            cards[d.id] = Card(d, _ready_play(d, play, contacts), "", contacts)
             continue
         gap = max(0, MIN_CONTACTS - len(contacts))
         queued = []

@@ -83,6 +83,13 @@ def test_verified_card_and_no_added_lookup(ready_op):
     assert "alex1@example.mil" in resp.text and "+12025550101" in resp.text
     assert "Private seller comment" not in resp.text
     assert "Contacts/Targets" in resp.text and "Internal pursuit card" in resp.text
+    assert (
+        "Start with Alex Example1, Cloud Architect at Missile Defense Agency"
+        in resp.text
+    )
+    assert "whether to seek an introduction at Example Supplier" in resp.text
+    assert "Contact needed" not in resp.text
+    assert "Which VMware workloads and recovery objectives" in resp.text
     assert before == op.store.read()
 
 
@@ -197,3 +204,38 @@ def test_same_person_two_decisions_once_with_both_fields(monkeypatch):
     assert not batch(replace(p, name="Other person")).request
     assert not batch(replace(p, provider_id="alias")).request
     assert batch(p).projected == 1
+
+
+def test_one_shared_mobile_and_an_email_only_contact_respect_one_cap(monkeypatch):
+    d1, d2 = (SimpleNamespace(id=i) for i in ("a", "b"))
+    phone = Candidate(
+        "p1",
+        "Alex Example",
+        "Missile Defense Agency",
+        "Cloud Architect",
+        False,
+        True,
+        ("test-program",),
+    )
+    email = replace(
+        phone,
+        provider_id="p2",
+        name="Morgan Example",
+        needs_phone=False,
+        needs_email=True,
+    )
+    groups = {
+        "a": Coverage(False, (), 5, "", (phone,)),
+        "b": Coverage(False, (), 5, "", (phone, email)),
+    }
+    items = [(d, {}, "") for d in (d1, d2)]
+    monkeypatch.setenv(apollo_credits.CREDIT_CAP_ENV, "20")
+    batch = _batch(items, groups, {ROLE}, {})
+    assert batch.projected == 10
+    assert json.loads(batch.request.splitlines()[-1]) == [
+        {"id": "p1", "work_email": False, "phone": True},
+        {"id": "p2", "work_email": True, "phone": False},
+    ]
+    monkeypatch.setenv(apollo_credits.CREDIT_CAP_ENV, "8")
+    held = _batch(items, groups, {ROLE}, {})
+    assert held.projected == 10 and held.blocked and not held.request
