@@ -2534,3 +2534,52 @@ assessment, report, approval state or permission to contact anyone.
 Regression coverage in `tests/test_pursuit_source.py`,
 `tests/test_pursuit_extract.py`, `tests/test_pursuit_intake.py` and
 `tests/test_pursuit_intake_ui.py` uses synthetic sales conversations only.
+
+## AE meeting briefs and follow-ups (AE-MEETINGS-066)
+
+Open **AE plays** for the current workstation. A confirmed meeting or
+training date opens one brief per exact client, collection scope, AE,
+organization and day. Two sessions with that organization on the same
+day share a brief. There is no calendar sync. The local operator selects
+the seller. This selection does not authenticate the seller.
+
+- `agents/leadgen/pursuit_meetings.py` joins seller access to current
+  decisions via exact assessed organization names. An organization
+  proposed by a seller is a research lead. It cannot establish a meeting
+  introduction by itself. A new meeting cannot discharge an existing
+  commitment or a pending result. Territory, owner, registration, evidence,
+  status and buying-window restrictions apply before ranking.
+- Firm deadlines sort before projected windows, followed by undated work.
+  Within a date, prefer a sourced contact on the matching route and then
+  an assigned seller. The first three open questions are the priority
+  list. Remaining questions stay available. Copy omits all notes, holds,
+  contact information and rationale. Print includes the meeting and
+  agency headings. This is preparation for the seller.
+- The review uses the server's UTC day. A date-only meeting must precede
+  a firm deadline. The last day of a projected window is inclusive.
+  Debrief opens on the meeting day and stays available for 30 days after
+  it. Past agendas use dated seller feedback and the current assessment,
+  so they can change if a decision or its eligibility changes. Saving an
+  answer preserves the exact question presented at that time.
+- `agents/leadgen/pursuit_debrief.py` binds a confirmed answer to one
+  decision and one meeting. A route refusal applies to that seller and
+  organization on the decision. Registration protects the team on that
+  decision. Other sellers see the protection without the meeting notes.
+  A dated commitment belongs to the responding AE. The queue checks the
+  current owner, assessed route and other restrictions again, including
+  before completion. Reassignment or removal from the assessment removes
+  that item from the former seller's queue. No task is transferred.
+- Completing a task records an action. Only an explicit outcome can
+  establish a conversation or buying milestone. Use **Feedback history**
+  to withdraw a completion before correcting its answer. Each correction
+  appends a record. The first meeting answer upgrades that scope to
+  `pursuit-memory.v3`. Older observations and source reviews retain their
+  original identities. Keep an isolated copy before upgrading, since
+  earlier readers cannot open a v3 history.
+- Run `python -m tools.pursuit_trial` for an isolated synthetic rehearsal.
+  Open `http://127.0.0.1:8322/`. It uses the same forms and play logic with
+  a temporary review directory and fictional decisions. Restart to reset.
+  Do not enter customer data in the trial.
+
+This workflow makes no assessment, approval, release or outreach changes.
+See [operator steps and checks](verification/ae-meetings-066/README.md).

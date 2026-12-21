@@ -10,7 +10,9 @@ import re
 from dataclasses import asdict, dataclass
 from datetime import date
 
+from .pursuit_debrief import open_followups
 from .pursuit_inputs import Decision
+from .pursuit_meetings import hold_reason, question, route_contacts
 from .pursuit_memory import (
     ACCESS,
     KINDS,
@@ -46,17 +48,37 @@ def _applies(event: Event, decision: Decision, ae: str, routes: set[str]) -> boo
 
 def _route_question(d: Decision, organization: str, default: str) -> str:
     """Use an existing question only on its original decision and route."""
-    for person in d.contacts:
-        if key(person.organization) == key(organization) and person.ask:
+    for person in route_contacts(d, organization):
+        if person.ask:
             return person.ask
     # Do not carry a supplier's question over to a proposed replacement.
     ask = d.ask.strip()
+    # A reviewed buying decision has a single established supplier. Its
+    # question can name a requirement instead of naming that supplier.
+    terms = set(re.findall(r"\w{5,}", key(d.requirement))) - {
+        "their",
+        "which",
+        "would",
+        "could",
+        "these",
+        "needs",
+        "buyer",
+    }
+    about_requirement = d.status == "Buying decision" and bool(
+        terms.intersection(re.findall(r"\w{5,}", key(ask)))
+    )
     if (
         len(d.routes) == 1
         and key(d.routes[0]) == key(organization)
         and ask.endswith("?")
         and ask.count("?") == 1
-        and re.search(r"(?<!\w)" + re.escape(key(organization)) + r"(?!\w)", key(ask))
+        and not re.search(r"@|://", ask)
+        and (
+            about_requirement
+            or re.search(
+                r"(?<!\w)" + re.escape(key(organization)) + r"(?!\w)", key(ask)
+            )
+        )
     ):
         return ask
     return default
@@ -92,7 +114,38 @@ def _choose(d: Decision, ae: str, events: list[Event], routes: tuple[str, ...]) 
                 if kind == "registered"
                 else ""
             )
+            if e.meeting and key(e.ae) != key(ae):
+                return Play(
+                    label,
+                    action,
+                    ask,
+                    "Partner registration was confirmed for this pursuit.",
+                )
             return Play(label, action, ask, e.note, e.source)
+    if "assign" in latest and key(latest["assign"].ae) != key(ae):
+        return Play(
+            "Assigned elsewhere",
+            "Coordinate with the assigned seller.",
+            "",
+            "The current assignment belongs to another seller.",
+        )
+    completed = {e.done_for for e in events if e.done_for}
+    pending = next(
+        (
+            e
+            for e in reversed(events)
+            if e.meeting and e.meeting.follow_up and e.id not in completed
+        ),
+        None,
+    )
+    if pending:
+        return Play(
+            "Follow-up due",
+            "Review the open commitment before another introduction.",
+            "",
+            pending.note,
+            pending.source,
+        )
     blocked = {key(e.organization): e for e in events if e.kind == "route_blocked"}
     available = [org for org in routes if key(org) not in blocked]
     matched = [
@@ -108,15 +161,12 @@ def _choose(d: Decision, ae: str, events: list[Event], routes: tuple[str, ...]) 
             )
         )
     ]
-    valid_access = {e.id for e in matched}
-    # A milestone changes the next step only until a newer decision or route
-    # update arrives. Keep the milestone in history and measurement.
+    # New access alone cannot resolve a pending decision or a prior action.
     progress = next(
         (
             e.kind
             for e in reversed(events)
-            if e.kind not in {"assign", "accepted", "known"}
-            and (e.kind not in ACCESS or e.id in valid_access)
+            if e.kind not in {"assign", "accepted", "known"} and e.kind not in ACCESS
         ),
         "",
     )
@@ -159,7 +209,18 @@ def _choose(d: Decision, ae: str, events: list[Event], routes: tuple[str, ...]) 
         focus = f"Who owns the technical decision for {d.title}?"
     if matched:
         meetings = [e for e in reversed(matched) if e.kind == "meeting"]
-        e = min(meetings, key=lambda m: m.expires_on) if meetings else matched[-1]
+        ready = [
+            m for m in meetings if not hold_reason(d, m.organization, m.expires_on)
+        ]
+        if meetings and not ready:
+            m = min(meetings, key=lambda e: e.expires_on)
+            return Play(
+                "On hold",
+                "Resolve the meeting restriction before asking for an introduction.",
+                "",
+                hold_reason(d, m.organization, m.expires_on),
+            )
+        e = min(ready, key=lambda m: m.expires_on) if ready else matched[-1]
         # Reuse a reviewed question only for the same organization and
         # decision. A seller correction takes precedence over the old ask.
         if not (known or "installed" in latest or "partner_needed" in latest):
@@ -170,7 +231,9 @@ def _choose(d: Decision, ae: str, events: list[Event], routes: tuple[str, ...]) 
                 f"Use the {e.organization} session on {when} to get an introduction "
                 f"to the person responsible for {d.title}."
             )
-            return Play("Meeting introduction", action, focus, e.note, e.source)
+            return Play(
+                "Meeting introduction", action, question(d, focus), e.note, e.source
+            )
         return Play(
             "Warm introduction",
             f"Use the existing relationship at {e.organization} to identify the owner of {d.title}.",
@@ -277,6 +340,9 @@ def review(
         )
         for k in OUTCOMES
     }
+    tasks = {
+        t.decision.id: t for t in open_followups(decisions, book, ae=ae, today=today)
+    }
     rows, selected = [], None
     current_ids = {e.id for e in active}
     for d in decisions:
@@ -284,6 +350,19 @@ def review(
         organizations = {key(r) for r in routes}
         events = [e for e in active if _applies(e, d, ae, organizations)]
         play = _choose(d, ae, events, routes)
+        task = tasks.get(d.id)
+        if task and task.hold:
+            play = Play(
+                "Follow-up on hold", "Resolve the hold before acting.", "", task.hold
+            )
+        elif task and play.kind == "Follow-up due":
+            play = Play(
+                play.kind,
+                f"Complete the agreed follow-up by {task.answer.meeting.due_on}.",
+                "",
+                play.reason,
+                play.source,
+            )
         row = {
             "id": d.id,
             "title": d.title,
@@ -303,7 +382,9 @@ def review(
                     withdrawable=e.id in current_ids and key(e.ae) == key(ae),
                 )
                 for e in reversed(book.events)
-                if e.kind != "withdraw" and _applies(e, d, ae, organizations)
+                if e.kind != "withdraw"
+                and (not e.meeting or key(e.ae) == key(ae))
+                and _applies(e, d, ae, organizations)
             ]
             selected = dict(
                 row,

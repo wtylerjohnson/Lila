@@ -105,6 +105,7 @@ def api_build():
     newest = 0.0
     for rel in ("ui/server.py", "ui/index.html", "ui/pursuits.py", "ui/pursuits.html",
                 "ui/pursuit_intake.py", "ui/pursuit_intake.html",
+                "ui/pursuit_meeting.py", "ui/pursuit_meeting.html",
                 "ui/signal_board_logo_editor.js", "run_searches.py",
                 "run_capture_brief.py", "run_lila_release.py", "run_target.py"):
         p = os.path.join(ROOT, rel)
@@ -4305,6 +4306,13 @@ def pursuit_intake():
     """Local source review uses the same operator and assessment binding as AE plays."""
     from ui.pursuits import handle
     return handle(sys.modules[__name__], intake=True)
+
+
+@app.route("/pursuits/meeting", methods=["GET", "POST"])
+def pursuit_meeting():
+    """Prepare and debrief one seller's meeting across current decisions."""
+    from ui.pursuits import handle
+    return handle(sys.modules[__name__], meeting=True)
 
 
 @app.get("/api/assess/run")

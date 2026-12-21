@@ -239,7 +239,9 @@ def stage(
             "Approve or reject at least one suggestion to preview changes."
         )
     return Memory(
-        version="pursuit-memory.v2",
+        version="pursuit-memory.v2"
+        if book.version == "pursuit-memory.v1"
+        else book.version,
         client=new.client,
         scope=new.scope,
         events=new.events,

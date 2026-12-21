@@ -11,7 +11,9 @@ from pydantic import ValidationError
 
 from agents.assess.contracts import AssessRun
 from agents.assess.ledger import _scope_designator
+from agents.leadgen.pursuit_debrief import finish_followup, open_followups
 from agents.leadgen.pursuit_inputs import decisions
+from agents.leadgen.pursuit_meetings import meetings
 from agents.leadgen.pursuit_memory import KINDS, Conflict, Observation, Store
 from agents.leadgen.pursuit_plays import review
 from agents.workstations import WorkstationError
@@ -26,6 +28,8 @@ def _token(*fields):
 
 
 def _current(server, client):
+    if getattr(server, "trial", False):
+        return server.current(client)
     slug = server._slugify(client)
     if not slug:
         raise Conflict("Select a client with a current assessment.")
@@ -49,7 +53,7 @@ def _current(server, client):
     return run
 
 
-def handle(server, *, intake=False):
+def handle(server, *, intake=False, meeting=False):
     if not server._signal_board_editor_host_is_loopback():
         return server._no_store({"error": "Local review only."}, 403)
     post = request.method == "POST"
@@ -63,6 +67,10 @@ def handle(server, *, intake=False):
         ) or request.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
             return server._no_store({"error": "Open the local review page."}, 403)
     form = request.form if post else request.args
+    if post and any(len(form.getlist(k)) != 1 for k in form):
+        return server._no_store(
+            {"error": "Duplicate form fields. Reload the review."}, 409
+        )
     client = form.get("client_name", "")
     ae = " ".join(form.get("ae", "").split())
     selected = form.get("decision_id", "")
@@ -71,12 +79,22 @@ def handle(server, *, intake=False):
     if (
         len(ae) > 120
         or len(client) > 300
-        or ((intake or post) and not (ae and selected and run_id))
+        or ((intake or meeting or post) and not (ae and selected and run_id))
     ):
         return server._no_store(
             {"error": "Select a client, AE and current decision."}, 400
         )
+    trial = getattr(server, "trial", False)
+    today = server._utc_today()
+    meeting_id = form.get("meeting_id", "")
     form_key = ("intake",) if intake else ()
+    if meeting:
+        form_key = ("meeting", meeting_id, today.isoformat(), form.get("topic_id", ""))
+    completing = (
+        post and not meeting and not intake and form.get("action") == "complete"
+    )
+    if completing:
+        form_key = ("complete", form.get("done_for", ""), today.isoformat())
     if post and not hmac.compare_digest(
         form.get("token", "").encode(),
         _token(*form_key, client, ae, selected, run_id, revision).encode(),
@@ -86,8 +104,7 @@ def handle(server, *, intake=False):
         run = _current(server, client)
         if run_id and run_id != run.run_id:
             raise Conflict("The assessment changed. Reopen AE plays from the client.")
-        today = server._utc_today()
-        inputs = decisions(run, today=today)
+        inputs = (server.decisions if trial else decisions)(run, today=today)
         choice = (
             next((d for d in inputs if d.id == selected), None)
             if selected
@@ -118,6 +135,36 @@ def handle(server, *, intake=False):
             409,
         )
 
+    if meeting:
+        from ui.pursuit_meeting import meeting_page
+
+        if post and revision != book.revision:
+            return server._no_store(
+                {"error": "Feedback changed. Reopen the meeting."}, 409
+            )
+        return meeting_page(
+            server,
+            run,
+            inputs,
+            choice,
+            book,
+            store,
+            ae,
+            today,
+            meeting_id,
+            topic_token=lambda topic: _token(
+                "meeting",
+                meeting_id,
+                today.isoformat(),
+                topic,
+                client,
+                ae,
+                selected,
+                run.run_id,
+                book.revision,
+            ),
+        )
+
     if intake:
         from ui.pursuit_intake import intake_page
 
@@ -141,11 +188,28 @@ def handle(server, *, intake=False):
     error, status = "", 200
     if post:
         try:
-            raw = {k: form[k] for k in Observation.model_fields if form.get(k)}
-            observation = Observation.model_validate(raw)
-            store.append(
-                observation, ae=ae, decision=choice, today=today, revision=revision
-            )
+            if completing:
+                updated = finish_followup(
+                    inputs,
+                    book,
+                    ae=ae,
+                    today=today,
+                    decision_id=selected,
+                    done_for=form["done_for"],
+                    run_id=run.run_id,
+                )
+                if (
+                    _current(server, client).run_id != run.run_id
+                    or today != server._utc_today()
+                ):
+                    raise Conflict("The assessment changed. Reload AE plays.")
+                store.commit_result(updated, revision=revision)
+            else:
+                raw = {k: form[k] for k in Observation.model_fields if form.get(k)}
+                observation = Observation.model_validate(raw)
+                store.append(
+                    observation, ae=ae, decision=choice, today=today, revision=revision
+                )
             response = redirect(
                 url_for(
                     "pursuits", client_name=client, ae=ae, decision_id=selected, saved=1
@@ -160,7 +224,7 @@ def handle(server, *, intake=False):
             error, status = "Check the feedback type, source, details and dates.", 400
         except ValueError as exc:
             error, status = str(exc), 400
-        except OSError:
+        except (OSError, WorkstationError, KeyError):
             error, status = "Could not save feedback. Check the review folder.", 503
 
     template = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
@@ -168,6 +232,19 @@ def handle(server, *, intake=False):
         render_template_string(
             template,
             **context,
+            trial=trial,
+            meetings=meetings(book, ae=ae, today=today) if ae else (),
+            tasks=open_followups(inputs, book, ae=ae, today=today) if ae else (),
+            done_token=lambda task: _token(
+                "complete",
+                task.answer.id,
+                today.isoformat(),
+                client,
+                ae,
+                task.decision.id,
+                run.run_id,
+                book.revision,
+            ),
             kinds=KINDS,
             ae=ae,
             client_name=client,

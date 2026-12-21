@@ -71,12 +71,43 @@ class Observation(_FrozenContract):
         return self
 
 
+class MeetingAnswer(_FrozenContract):
+    """Keep the exact question and meeting identity with its private answer."""
+
+    meeting_id: str = Field(pattern=r"^[a-f0-9]{64}$")
+    origin: str = Field(pattern=r"^[a-f0-9]{64}$")
+    question: str = Field(min_length=1, max_length=2000)
+    follow_up: str = Field(default="", max_length=300)
+    due_on: date | None = None
+
+    @model_validator(mode="after")
+    def _pair(self):
+        if bool(self.follow_up) != bool(self.due_on):
+            raise ValueError("Provide both a follow-up and its due date.")
+        return self
+
+
 class Event(Observation):
     ae: str = Field(min_length=1, max_length=120)
     agency: str = Field(min_length=1)
     decision_id: str = Field(pattern=r"^[a-f0-9]{64}$")
     run_id: str = Field(min_length=1)
     id: str = Field(pattern=r"^[a-f0-9]{64}$")
+    meeting: MeetingAnswer | None = None
+    done_for: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+    @property
+    def meeting_id(self):
+        return self.meeting.meeting_id if self.meeting else None
+
+    def identity_data(self) -> dict:
+        # Optional extensions must not alter the payload of a historical event.
+        omit = {"id"}
+        if self.meeting is None:
+            omit.add("meeting")
+        if self.done_for is None:
+            omit.add("done_for")
+        return self.model_dump(mode="json", exclude=omit)
 
 
 class ReviewMark(_FrozenContract):
@@ -89,7 +120,9 @@ class ReviewMark(_FrozenContract):
 
 
 class Memory(_FrozenContract):
-    version: Literal["pursuit-memory.v1", "pursuit-memory.v2"] = "pursuit-memory.v1"
+    version: Literal["pursuit-memory.v1", "pursuit-memory.v2", "pursuit-memory.v3"] = (
+        "pursuit-memory.v1"
+    )
     client: str
     scope: str
     events: tuple[Event, ...] = ()
@@ -104,16 +137,19 @@ class Memory(_FrozenContract):
                     self.client,
                     self.scope,
                     i,
-                    event.model_dump(mode="json", exclude={"id"}),
+                    event.identity_data(),
                 ]
             ):
                 raise ValueError(
                     "Pursuit history does not match this customer or entry."
                 )
+            if event.meeting or event.done_for:
+                self._validate_result(event, active)
             if event.kind == "withdraw":
                 original = active.pop(event.target_id, None)
                 if (
                     not original
+                    or any(e.done_for == event.target_id for e in active.values())
                     or key(original.ae) != key(event.ae)
                     or original.decision_id != event.decision_id
                     or original.agency != event.agency
@@ -123,7 +159,7 @@ class Memory(_FrozenContract):
             else:
                 active[event.id] = event
         if self.reviews:
-            if self.version != "pursuit-memory.v2":
+            if self.version == "pursuit-memory.v1":
                 raise ValueError("Source reviews require version 2.")
             by_id = {e.id: e for e in self.events if e.kind != "withdraw"}
             seen = set()
@@ -136,6 +172,64 @@ class Memory(_FrozenContract):
                     if not e or e.observed_on > mark.reviewed_on:
                         raise ValueError("Source review does not match a saved event.")
         return self
+
+    def _validate_result(self, event: Event, active: dict) -> None:
+        if self.version != "pursuit-memory.v3" or (event.meeting and event.done_for):
+            raise ValueError("Invalid meeting record.")
+        if event.meeting:
+            from .pursuit_meetings import meeting_key
+
+            answer = event.meeting
+            origin = active.get(answer.origin)
+            if (
+                not origin
+                or origin.kind != "meeting"
+                or key(origin.ae) != key(event.ae)
+                or event.observed_on != origin.expires_on
+                or answer.meeting_id
+                != meeting_key(self, event.ae, origin.organization, origin.expires_on)
+                or event.kind
+                not in {
+                    "executed",
+                    "conversation",
+                    "advanced",
+                    "registered",
+                    "route_blocked",
+                }
+                or (
+                    event.kind == "route_blocked"
+                    and key(origin.organization) != key(event.organization)
+                )
+                or (
+                    answer.due_on
+                    and (
+                        answer.due_on < event.observed_on
+                        or event.kind in {"registered", "route_blocked"}
+                    )
+                )
+                or any(
+                    e.meeting_id == answer.meeting_id
+                    and e.decision_id == event.decision_id
+                    for e in active.values()
+                )
+            ):
+                raise ValueError(
+                    "The answer does not belong to an open meeting question."
+                )
+        else:
+            task = active.get(event.done_for)
+            if (
+                not task
+                or not task.meeting
+                or not task.meeting.follow_up
+                or event.kind != "executed"
+                or key(task.ae) != key(event.ae)
+                or task.decision_id != event.decision_id
+                or task.agency != event.agency
+                or event.observed_on < task.observed_on
+                or any(e.done_for == event.done_for for e in active.values())
+            ):
+                raise ValueError("The follow-up is unavailable.")
 
     @property
     def revision(self) -> str:
@@ -166,6 +260,8 @@ class Memory(_FrozenContract):
         agency: str,
         run_id: str,
         today: date,
+        meeting: MeetingAnswer | None = None,
+        done_for: str | None = None,
     ) -> Memory:
         if observation.observed_on > today:
             raise ValueError("The observation cannot be future-dated.")
@@ -178,13 +274,23 @@ class Memory(_FrozenContract):
             run_id=run_id.strip(),
             decision_id=decision_id,
         )
+        if meeting:
+            attrs["meeting"] = meeting.model_dump(mode="json")
+        if done_for:
+            attrs["done_for"] = done_for
         if observation.kind == "withdraw":
+            if any(e.done_for == observation.target_id for e in self.current(today)):
+                raise ValueError(
+                    "Withdraw the completion before correcting this answer."
+                )
             if not any(e.id == observation.target_id for e in self.current(today)):
                 raise ValueError("The observation is no longer active.")
         else:
             for e in self.current(today):
                 if (
                     e.decision_id == decision_id
+                    and e.meeting == meeting
+                    and e.done_for == done_for
                     and key(e.ae) == key(ae)
                     and observation.model_dump()
                     == e.model_dump(include=set(Observation.model_fields))
@@ -194,7 +300,7 @@ class Memory(_FrozenContract):
             **attrs, id=digest([self.client, self.scope, len(self.events), attrs])
         )
         return Memory(
-            version=self.version,
+            version="pursuit-memory.v3" if meeting or done_for else self.version,
             client=self.client,
             scope=self.scope,
             events=(*self.events, event),
@@ -258,10 +364,15 @@ class Store:
     @staticmethod
     def _save_data(book: Memory) -> dict:
         # Manual feedback on a legacy record keeps its original disk shape.
-        return book.model_dump(
+        data = book.model_dump(
             mode="json",
             exclude={"reviews"} if book.version == "pursuit-memory.v1" else set(),
         )
+        if book.version != "pursuit-memory.v3":
+            for event in data["events"]:
+                event.pop("meeting")
+                event.pop("done_for")
+        return data
 
     def commit_review(self, updated: Memory, *, revision: str) -> None:
         """Commit the previewed review as a single append under the writer lock."""
@@ -280,6 +391,21 @@ class Store:
                 raise Conflict(
                     "This review no longer matches the current pursuit history."
                 )
+            atomic_write_json(self.path, self._save_data(updated))
+
+    def commit_result(self, updated: Memory, *, revision: str) -> None:
+        """Save exactly one reviewed answer or completion using the current revision."""
+        with self._locked(revision) as book:
+            if (
+                updated.client != book.client
+                or updated.scope != book.scope
+                or updated.events[:-1] != book.events
+                or not updated.events
+                or updated.reviews != book.reviews
+                or updated.events[-1].run_id != self.run_id
+                or not (updated.events[-1].meeting or updated.events[-1].done_for)
+            ):
+                raise Conflict("This answer no longer matches the current review.")
             atomic_write_json(self.path, self._save_data(updated))
 
     def append(

@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ meeting.organization }} · Meeting brief · LILA</title>
+<style>
+:root{--ink:#141c26;--red:#af1017;--line:#d6dadd;--soft:#f5f5f3;--muted:#515e6d;--serif:"Times New Roman",Times,serif}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--soft);color:var(--ink);font:15px/1.5 Arial,Helvetica,sans-serif;overflow-wrap:anywhere}
+.wrap{max-width:1150px;margin:auto;padding-inline:clamp(16px,4vw,48px)}
+.flex{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+header{background:var(--ink);color:white;border-bottom:3px solid var(--red)}
+header .wrap{padding-block:14px}header a{color:white}header b{font-size:21px;letter-spacing:.16em}
+header span{font:22px var(--serif);border-left:1px solid #89919a;padding-left:16px;margin-left:14px}
+h1,h2,h3,p{margin:0}
+h1{font:normal clamp(36px,5vw,56px)/1.05 var(--serif);letter-spacing:-.025em;margin:7px 0 10px}
+h2{font:normal 29px/1.14 var(--serif)}
+h3{font-size:16px;line-height:1.35;margin-bottom:5px}
+a{color:var(--red);text-underline-offset:3px}
+:focus-visible{outline:3px solid #3579bc;outline-offset:3px}
+.hero{padding-block:28px 22px}
+.kicker{color:var(--red);font-weight:bold;font-size:11px;letter-spacing:.105em;text-transform:uppercase}
+.small,small{color:var(--muted);font-size:13px}
+.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button,textarea,select,input{font:inherit;color:inherit;border-radius:3px;border:1px solid #aab1b9;background:white;padding:9px 12px}
+textarea,select,input{width:100%;display:block}
+textarea{resize:vertical}
+button,summary{font-weight:bold;cursor:pointer;font-size:14px}
+button.primary{background:var(--red);border-color:var(--red);color:white}
+button:hover,button.primary:hover{background:var(--ink);color:white}
+.trial,.error,.success{background:#fff4dc;border-left:3px solid #a26b0c;padding:10px 14px;font-size:14px;margin:14px 0 0}
+.error{background:#ffeceb;border-color:var(--red);margin:0 0 12px}
+.success{background:#edf6ef;border-color:#257449;margin:0 0 12px}
+.grid{display:grid;gap:24px;grid-template-columns:minmax(0,2.25fr) minmax(245px,1fr);align-items:start;padding-bottom:45px}
+.sheet,aside{background:white;border:1px solid var(--line);border-top:3px solid var(--ink);padding:22px clamp(16px,2vw,28px)}
+.sheet>p,aside>p{margin-top:7px}
+article{display:grid;grid-template-columns:32px 1fr;gap:8px;border-top:1px solid var(--line);margin-top:17px;padding-top:18px}
+.n{font:23px/1 var(--serif);color:var(--red)}
+.question{font:normal clamp(21px,2.2vw,26px)/1.18 var(--serif);margin:7px 0}
+.path{margin:9px 0 10px}
+.more{padding:14px 0 0;margin-top:18px;border-top:1px solid var(--line)}
+details>summary{color:var(--red)}
+details[open]>summary{margin-bottom:10px}
+details.evidence{margin:8px 0}
+.evidence summary{color:var(--muted);font-size:13px}
+details.evidence p{margin:5px 0;font-size:14px}
+form{margin-top:10px;padding:14px;background:var(--soft)}
+label{font-size:13px;display:block;font-weight:bold;margin-bottom:10px}
+label input,label select,label textarea{font:15px Arial,sans-serif;margin-top:4px}
+.check{font-size:13px;margin:4px 0 12px}
+aside h2{font-size:24px}
+.hold,.result{border-top:1px solid var(--line);margin-top:15px;padding-top:15px;font-size:14px}
+.hold h3{font-size:15px}
+.hold p{margin-bottom:4px}
+#answers{margin-top:22px;scroll-margin-top:16px}
+.result p{margin:6px 0}
+#manual{margin-bottom:16px}
+@media(max-width:820px){.grid{grid-template-columns:1fr}.hero{padding-block:20px}.n{font-size:20px}article{grid-template-columns:21px 1fr}input,select,textarea,label input,label select,label textarea{font-size:16px}header span{font-size:18px;margin-left:8px;padding-left:8px}}
+@media print{body{background:white;color:black}header,.trial,.actions,.error,.success,#manual,aside,#answers,details,.small,.path,.explain{display:none!important}.grid{display:block}.sheet{padding:18px 0;border:0;border-top:2px solid black}.wrap{padding:0}.hero{padding:0 0 10px}h1{font-size:32px}article{break-inside:avoid}.question{font-size:21px}.kicker,.n{color:black}}
+</style>
+</head>
+<body>
+{% macro play_link(id,history=false) -%}
+{{ url_for('pursuits',client_name=bind.client_name,ae=bind.ae,decision_id=id,_anchor='history' if history else none) }}
+{%- endmacro %}
+{% macro topic(t,n) %}
+{% set d=t.decision %}{% set editing=values.get('topic_id')==d.id %}
+<article>
+<div class="n">{{ '%02d'|format(n) }}</div>
+<div>
+  <div class="kicker">{{ d.agency }}</div>
+  <p class="question">{{ t.ask }}</p>
+  <p class="path small"><b>{{ d.title }}</b> · {{ t.why }}</p>
+  <details class="evidence">
+    <summary>Requirement and sources</summary>
+    <p>{{ d.requirement }}</p>
+    {% if t.contact %}<p>Contact at {{ meeting.organization }} · {% if t.contact.source_url.startswith('https://') and not trial %}<a href="{{ t.contact.source_url }}" target="_blank" rel="noopener noreferrer">{{ t.contact.name }}</a>{% else %}{{ t.contact.name }}{% endif %}</p>{% endif %}
+    {% for ref in d.evidence %}<p>{% if ref.startswith('https://') and not trial %}<a href="{{ ref }}" rel="noopener noreferrer" target="_blank">{{ ref }}</a>{% else %}{{ ref }}{% endif %}</p>{% endfor %}
+    <a href="{{ play_link(d.id) }}">Open this pursuit</a>
+  </details>
+  {% if can_answer %}
+  <details class="debrief"{% if editing %} open{% endif %}>
+    <summary>Record answer</summary>
+    <form method="post" action="{{ url_for('pursuit_meeting') }}">
+      {% for k,v in bind.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+      <input type="hidden" name="token" value="{{ topic_token(d.id) }}">
+      <input type="hidden" name="action" value="answer">
+      <input type="hidden" name="topic_id" value="{{ d.id }}">
+      <label>Outcome
+        <select name="kind" required>
+          <option value="">Choose what happened</option>
+          {% for k,label in choices.items() %}<option value="{{ k }}"{% if editing and values.get('kind')==k %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>What did you learn?
+        <textarea name="note" rows="3" required maxlength="800">{{ values.get('note','') if editing else '' }}</textarea>
+      </label>
+      <div class="commitment">
+        <label>Follow-up for {{ bind.ae }} (optional)
+          <input name="follow_up" maxlength="300" value="{{ values.get('follow_up','') if editing else '' }}">
+        </label>
+        <label>Due date for this follow-up
+          <input name="due_on" type="date" min="{{ meeting.day }}" value="{{ values.get('due_on','') if editing else '' }}">
+        </label>
+      </div>
+      <p class="check">Registration protects the partner across the team. All other answers apply to this seller on this pursuit.</p>
+      <button class="primary">Save answer</button>
+    </form>
+  </details>
+  {% endif %}
+</div>
+</article>
+{% endmacro %}
+<header><div class="wrap flex"><div><b>LILA</b><span>{{ "Meeting debrief" if elapsed else "Meeting brief" }}</span></div><a href="{{ back }}">AE plays</a></div></header>
+<main class="wrap">
+{% if trial %}<div class="trial"><b>Practice session</b> · Fictional accounts and sources. Use sample notes only. Restart the trial to reset.</div>{% endif %}
+<div class="flex hero">
+  <div>
+    <p class="kicker">{{ bind.client_name }} · {{ bind.ae }}</p>
+    <h1>{{ meeting.organization }}</h1>
+    <p><b>{{ meeting.day.strftime('%B %d, %Y') }}</b> · {{ remaining|length }} {{ "unanswered" if elapsed else "open" }} · {{ saved|length }} answered</p>
+  </div>
+  <div class="actions" hidden>
+    {% if remaining and not elapsed %}<button id="print">Print questions</button><button id="copy" class="primary">Copy questions</button>{% endif %}
+    <small role="status" id="copied"></small>
+  </div>
+</div>
+<textarea id="manual" readonly hidden rows="6" aria-label="Select and copy these questions"></textarea>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<div class="grid">
+  <div>
+    <section class="sheet" id="priority">
+      <h2>{% if elapsed and remaining %}Record the results{% elif remaining %}Ask first{% elif saved %}No open questions{% else %}No questions ready{% endif %}</h2>
+      {% if remaining %}
+      {% if elapsed %}<p class="small">Reconstructed from dated feedback and the current assessment. Record only questions that came up.</p>
+      {% else %}<p class="small">Firm deadlines come first, followed by projected windows. Copy and print include {{ "this question" if remaining|length==1 else "only these " ~ [3,remaining|length]|min ~ " questions" }}.</p>{% endif %}
+      {% if not can_answer %}<p class="small">Record answers starting <b>{{ meeting.day }}</b>.</p>{% else %}<p class="small">Save each answer before starting the next one.</p>{% endif %}
+      {% for t in remaining[:3] %}{{ topic(t,loop.index) }}{% endfor %}
+      {% if remaining|length>3 %}
+      <details class="more"{% if error %} open{% endif %}>
+        <summary>{{ "More questions" if elapsed else "If time permits" }} ({{ remaining|length - 3 }})</summary>
+        {% for t in remaining[3:] %}{{ topic(t,loop.index + 3) }}{% endfor %}
+      </details>
+      {% endif %}
+      {% elif saved %}<p>Review the answers below. <a href="{{ back }}">View the updated AE plays</a>.</p>
+      {% else %}<p>Review the reasons for any holds before requesting an introduction.</p>{% endif %}
+    </section>
+    {% if saved %}
+    <section id="answers" class="sheet">
+      {% if just_saved %}<p class="success" role="status">Answer saved. This pursuit’s play has been updated.</p>{% endif %}
+      <h2>Recorded answers</h2>
+      {% for id,e in saved.items()|reverse %}
+      <div class="result">
+        <h3>{{ titles.get(id,'Prior assessment') }} · {{ choices[e.kind] }}</h3>
+        <p>{{ e.meeting.question }}</p><p><b>{{ e.note }}</b></p>
+        {% if e.meeting.follow_up %}<p>
+          {% if e.id in completed %}Completed
+          {% elif e.id not in tasks %}Outside the current assignment
+          {% elif tasks[e.id].hold %}On hold · {{ tasks[e.id].hold }}
+          {% else %}Due <b>{{ e.meeting.due_on }}</b>{% endif %} · {{ e.meeting.follow_up }}
+        </p>{% endif %}
+        {% if id in titles %}<a href="{{ play_link(id) }}">View updated play</a> · <a href="{{ play_link(id,true) }}">Correct answer</a>{% endif %}
+      </div>
+      {% endfor %}
+    </section>
+    {% endif %}
+  </div>
+  <aside>
+    <h2>Off the agenda ({{ held|length }})</h2>
+    {% for h in held %}
+    <div class="hold">
+      <h3>{{ h.decision.title }}</h3>
+      <p>{{ h.reason }}</p>
+      <a href="{{ play_link(h.decision.id) }}">Review pursuit</a>
+    </div>
+    {% else %}<p>No related pursuits on hold.</p>{% endfor %}
+    <p class="small more">Only pursuits linked to {{ meeting.organization }} in this client’s current assessment are eligible. Seller access alone cannot establish that link.</p>
+  </aside>
+</div>
+</main>
+<script>
+const actions = document.querySelector('.actions');
+actions.hidden = false;
+document.getElementById('print')?.addEventListener('click',()=>window.print());
+document.getElementById('copy')?.addEventListener('click',async()=>{
+  const draft = Array.from(document.querySelectorAll('#priority > article .question'),p=>p.textContent.trim()).join('\n\n');
+  try {
+    await navigator.clipboard.writeText(draft);
+    document.getElementById('copied').textContent='Questions copied';
+  } catch {
+    const field=document.getElementById('manual');
+    field.value=draft;field.hidden=false;field.select();
+  }
+});
+// Save one debrief at a time. Never discard an unsaved answer on a second form.
+for (const form of document.forms) {
+  form.addEventListener('submit',event=>{
+    const other=Array.from(document.forms).find(f=>f!==form && ['note','kind','follow_up','due_on'].some(k=>f.elements[k].value.trim()));
+    if (other) {
+      if (!window.confirm('Save just this answer and discard the other unsaved entries?')) event.preventDefault();
+    }
+  });
+  const outcome=form.elements.kind, commitment=form.querySelector('.commitment');
+  const task=form.elements.follow_up, date=form.elements.due_on;
+  function update() {
+    const closed=['registered','route_blocked'].includes(outcome.value);
+    commitment.hidden=task.disabled=date.disabled=closed;
+    date.required=!closed && !!task.value.trim();
+    task.required=!closed && !!date.value;
+  }
+  form.addEventListener('input',update);update();
+}
+</script>
+</body>
+</html>

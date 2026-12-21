@@ -109,7 +109,7 @@ summary{cursor:pointer;font-weight:bold}details{margin-top:14px}
       <div class="actions"><button>Find updates</button><a href="{{ back }}">Cancel</a></div>
     </form>
     <aside>{{ play(current,'Current play') }}<div class="box">
-      <h3>Local review</h3>
+      <h3>{{ "Practice session · Sample notes only" if trial else "Local review" }}</h3>
       <p class="headnote">LILA looks for partner registration, meetings, existing installations and other explicit sales updates.</p>
       <p class="small">Each approval saves the full quoted passage. Rejections keep a fingerprint to prevent repeat suggestions. No message is sent.</p>
     </div></aside>

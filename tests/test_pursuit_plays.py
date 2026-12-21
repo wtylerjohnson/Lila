@@ -161,7 +161,13 @@ def test_new_route_evidence_changes_action_without_rewriting_outcomes():
     book = add(book, "conversation")
     book = add(book, "meeting", organization="Alternative", expires_on=NEXT)
     book = add(book, "route", organization="Alternative")
-    result = review((FIRST, SECOND), book, ae=REP, today=TODAY)
+    # A seller proposal can identify a path for research. Only an assessed
+    # link makes that organization eligible for a meeting question.
+    proposed = review((FIRST, SECOND), book, ae=REP, today=TODAY)
+    assert proposed["selected"]["kind"] == "On hold"
+    assert not proposed["selected"]["ask"]
+    confirmed = replace(FIRST, routes=(ORG, "Alternative"))
+    result = review((confirmed, SECOND), book, ae=REP, today=TODAY)
     assert result["selected"]["kind"] == "Meeting introduction"
     assert tuple(result["metrics"].values()) == (1, 1, 1, 0, 0)
     assert not any(review((FIRST,), book, ae="Other", today=TODAY)["metrics"].values())
