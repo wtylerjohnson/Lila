@@ -2601,3 +2601,44 @@ in [the baseline review](verification/step7-followups-053/REVIEW.md).
 Verify the archive, member paths, sizes and hashes against the saved
 receipts. Restore them only to an isolated test tree. Do not put fixture
 data in the operating checkout or replace private review history.
+
+## AE contact readiness (AE-CONTACTS-068)
+
+Use **AE plays** for the assigned seller in the full client workspace.
+A private card requires a current, actionable decision, an available
+buying route, current Assess and Target approvals and visible mobiles.
+Five distinct people must each have a verified work email and a valid
+mobile with a clear DNC result. Apollo evidence must be current within
+90 days and tied to this decision's reviewed targets and source records.
+Shared numbers, conflicting identities, stale evidence and records that
+only share an agency cannot fill a place. This check grants no outreach
+rights and makes no change to client report qualification or release.
+
+For eligible gaps the page combines exact Apollo IDs and missing fields
+for this seller in this client. It rechecks the saved assessment, feedback
+and current approvals before copying. Only searches matching an approved
+record, employer and job title contribute to the estimate. The maximum
+includes one match credit per distinct ID plus eight for a requested phone.
+An over-limit estimate holds the whole request. **Copy Apollo request**
+prepares a standard lookup quote for a connected chat. Copying does not
+reserve credits, submit requests or import results. Confirm the quote and
+phone retrieval path before spending. Update the saved evidence and
+refresh the assessment before reopening the card. Keep private details
+out of seller notes, source control and public reports.
+
+For the separate supply step, review the full scope with
+`python3 run_targets.py --client "CLIENT" --dry-run`. REST discovery
+requires an exact Apollo organization ID or bare domain in the saved
+target organization. Name-only scopes remain on hold. Review each
+motion before using the interactive `--approve-titles FINGERPRINT`
+option with the same client. An unchanged approved scope can be reused.
+Changing the underlying records, employers, filters or vocabulary
+requires a fresh review. Title approval grants no credit permission.
+
+The supply runner serializes refreshes by client and rechecks the scope
+before each paid batch. It reuses eligible verified work email records
+without extending their dates and bills a given Apollo ID at most once
+per run. A missing balance blocks paid matches. The built-in REST path
+supports work email only. Phone requests need a proven result consumer
+bound to the provider request. Never retry a failed paid run before
+reconciling its results and balance.

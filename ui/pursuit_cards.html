@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{{ decision.title }} · LILA</title>
+<style>
+*{box-sizing:border-box;min-width:0}
+body{background:#f3f3f1;color:#161d28;font:15px/1.5 Arial,sans-serif;margin:0;overflow-wrap:anywhere}
+main{max-width:960px;background:white;margin:24px auto;padding:clamp(20px,5vw,54px);border-top:5px solid #b00000}
+header,footer,.facts{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header,footer{font-size:13px;color:#4a5564}
+header{padding-bottom:14px;border-bottom:1px solid #c9cdd0}
+header b{color:#141e2b;letter-spacing:.14em;font-size:19px}
+h1,h2,p{margin:0}
+h1{font:normal clamp(28px,4.5vw,43px)/1.05 'Times New Roman',serif;letter-spacing:-.018em;margin:7px 0 15px}
+h2,.kicker{font:bold 11px/1.4 Arial,sans-serif;text-transform:uppercase;letter-spacing:.12em;margin:23px 0 6px;color:#9c0000}
+.facts{background:#f4f5f7;padding:10px 12px;font-size:14px}
+.question{background:#faf7f4;border-left:3px solid #b00000;padding:12px 18px;margin-top:12px;font:22px/1.28 'Times New Roman',serif}
+a{color:#2c475d;text-underline-offset:3px}
+.person{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.85fr);gap:4px 22px;border-top:1px solid #d6d9de;padding:10px 0;font-size:14px;break-inside:avoid}
+.person span{display:block;color:#475362;font-size:13px}
+footer{border-top:1px solid #c9cdd0;margin-top:20px;padding-top:12px}
+@media(max-width:620px){main{margin:0}.person{grid-template-columns:1fr}}
+@media print{body{background:white;font-size:11pt}main{margin:0;padding:0}h1{font-size:24pt}.question{font-size:15pt}.person{padding:6px 0}h2{break-after:avoid}}
+</style>
+</head>
+<body>
+<main>
+<header><b>LILA</b><span>{{ client }} · Internal pursuit card</span><strong>{{ day }}</strong></header>
+<div class="kicker">{{ decision.agency }}</div>
+<h1>{{ decision.title }}</h1>
+<div class="facts"><strong>{{ ae }}</strong><span>{{ play.kind }}</span>
+{% if decision.deadline %}<strong>Deadline {{ decision.deadline }}</strong>{% elif decision.window_end %}<strong>Window through {{ decision.window_end }}</strong>{% endif %}</div>
+<h2>Buyer requirement</h2><p>{{ decision.requirement }}</p>
+<h2>Next move</h2><p>{{ play.action }}</p>
+<div class="question">{{ play.ask }}</div>
+<h2>Contacts/Targets</h2>
+{% for person in card.contacts %}
+<div class="person">
+<div><strong>{{ person.name }}</strong><span>{{ person.role }} · {{ person.organization }}</span></div>
+<div>{{ person.email }}<span>{{ person.phone }} · <a href="{{ person.source_url }}" target="_blank" rel="noopener noreferrer">Source</a></span></div>
+</div>
+{% endfor %}
+<h2>Requirement sources</h2>
+{% for item in decision.evidence %}
+{% if item.startswith("https://") %}<a href="{{ item }}" target="_blank" rel="noopener noreferrer">Source {{ loop.index }}</a>{% else %}{{ item }}{% endif %}{% if not loop.last %} · {% endif %}
+{% endfor %}
+<footer><span>{{ client }}</span><span>Internal sales review</span></footer>
+</main>
+</body>
+</html>

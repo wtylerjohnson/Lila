@@ -227,11 +227,44 @@ def handle(server, *, intake=False, meeting=False):
         except (OSError, WorkstationError, KeyError):
             error, status = "Could not save feedback. Check the review folder.", 503
 
+    card_context = {}
+    if request.args.get("view") and (post or trial or not ae or not choice):
+        return server._no_store({"error": "Open a current AE play first."}, 409)
+    if not trial and not post and ae and choice:
+        from ui.pursuit_cards import card_view
+
+        try:
+            result = card_view(
+                server,
+                run,
+                inputs,
+                context,
+                book,
+                store,
+                ae,
+                today,
+                choice,
+                _token,
+                _current,
+            )
+            if request.args.get("view"):
+                return result
+            card_context = result
+        except Conflict as exc:
+            return server._no_store({"error": str(exc)}, 409)
+        except (ValueError, OSError, WorkstationError, KeyError, TypeError):
+            if request.args.get("view"):
+                return server._no_store(
+                    {"error": "Recheck the current contact records."}, 409
+                )
+            card_context = {"card_unavailable": True}
+
     template = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
     response = make_response(
         render_template_string(
             template,
             **context,
+            **card_context,
             trial=trial,
             meetings=meetings(book, ae=ae, today=today) if ae else (),
             tasks=open_followups(inputs, book, ae=ae, today=today) if ae else (),

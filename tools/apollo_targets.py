@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -43,7 +44,7 @@ from tools.toggles import is_enabled
 
 # Apollo's people-search endpoint. One endpoint, one seam, so a test can
 # poison the network and prove the press never touches it.
-API_URL = "https://api.apollo.io/api/v1/mixed_people/search"
+API_URL = "https://api.apollo.io/api/v1/mixed_people/api_search"
 SOURCE_NAME = "apollo.mixed_people_search"
 
 # Enrichment. The search endpoint returns no contact details at all
@@ -129,15 +130,21 @@ def search_payload(spec: dict, *, page: int = 1,
                    per_page: int = DEFAULT_PER_PAGE) -> dict:
     """One people search: the spec's target organisation plus its title set.
 
-    Organisation and titles both come from the spec, which came from the
-    persona reference file and the pack. Nothing is invented here.
+    Keep the name for local exact-employer checks. Apollo REST takes company
+    IDs or domains, not q_organization_name. Never infer either from the name.
     """
+    org = spec["target_org"]
     payload: dict = {
-        "q_organization_name": spec["target_org"]["name"],
+        "q_organization_name": org["name"],
         "person_titles": list(spec.get("person_titles") or []),
+        "include_similar_titles": False,
         "page": int(page),
         "per_page": int(per_page),
     }
+    if org.get("apollo_id") is not None:
+        payload["organization_ids"] = [org["apollo_id"]]
+    if org.get("domain") is not None:
+        payload["q_organization_domains_list"] = [org["domain"]]
     seniorities = list(spec.get("person_seniorities") or [])
     if seniorities:
         payload["person_seniorities"] = seniorities
@@ -151,6 +158,96 @@ def search_payload(spec: dict, *, page: int = 1,
     return payload
 
 
+def _rest_search_payload(payload: dict) -> dict:
+    """Restrict live discovery to the approved organization and exact titles."""
+    from tools.target_approval_check import organization_scope
+
+    wire = dict(payload)
+    name = wire.pop("q_organization_name")
+    titles = wire.get("person_titles")
+    if not (isinstance(name, str) and name.strip() and titles
+            and all(isinstance(t, str) and t.strip() for t in titles)):
+        raise ApolloError("Apollo search requires an employer name and exact titles.")
+    try:
+        org_id, domain = organization_scope({
+            "apollo_id": wire.get("organization_ids", [None])[0],
+            "domain": wire.get("q_organization_domains_list", [None])[0],
+        })
+    except ValueError as exc:
+        raise ApolloError(str(exc)) from exc
+    if not org_id and not domain:
+        raise ApolloError("Apollo REST search requires target_org.apollo_id "
+                          "or target_org.domain. Name-only searches are unscoped.")
+    if org_id:
+        wire["organization_ids"] = [org_id]
+    if domain:
+        wire["q_organization_domains_list"] = [domain]
+    return wire
+
+
+def _search_key(payload: dict) -> str:
+    # Do not merge searches with distinct location or seniority filters.
+    return json.dumps(
+        {**payload, "q_organization_name": payload["q_organization_name"].casefold()},
+        sort_keys=True,
+    )
+
+
+def _contact_id(value: Any) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", value):
+        return ""
+    return value
+
+
+def _scope_conflict(person: dict, payload: dict) -> bool:
+    """A matching name cannot override a conflicting employer ID or domain."""
+    employer = person.get("organization") or {}
+    if not isinstance(employer, dict):
+        return True
+    org_ids = payload.get("organization_ids")
+    domains = payload.get("q_organization_domains_list")
+    if org_ids and any(v and str(v).lower() != str(org_ids[0]).lower()
+                       for v in (person.get("organization_id"), employer.get("id"))):
+        return True
+    return bool(domains and any(
+        v and str(v).lower() != str(domains[0]).lower()
+        for v in (employer.get("domain"), employer.get("primary_domain"))))
+
+
+def _exact_role(person: dict, payload: dict) -> bool:
+    """Domain filters can match a former employer. Check the current one."""
+    def key(value):
+        return " ".join(value.casefold().split()) if isinstance(value, str) else ""
+
+    employer = person.get("organization")
+    org = key(employer.get("name")) if isinstance(employer, dict) else ""
+    title = key(person.get("title"))
+    return bool(
+        org and title and org == key(payload["q_organization_name"])
+        and title in {key(t) for t in payload["person_titles"]}
+        and not _scope_conflict(person, payload)
+    )
+
+
+def _matches_search_name(row: dict, full_name: str) -> bool:
+    """Check the visible search evidence without inferring the hidden letters."""
+    name = " ".join(str(row.get("name") or "").casefold().split())
+    full = " ".join(str(full_name or "").casefold().split())
+    if not name or not full or "*" in full:
+        return False
+    mask = row.get("_surname_mask")
+    if not mask:
+        return name == full
+    if not full.startswith(name + " "):
+        return False
+    surname = full[len(name) + 1:]
+    if not isinstance(mask, str) or not re.fullmatch(r"[^\s*]{2}\*+[^\s*]", mask):
+        return False
+    prefix, suffix = re.split(r"\*+", mask.casefold(), maxsplit=1)
+    return (len(surname) >= len(prefix) + len(suffix)
+            and surname.startswith(prefix) and surname.endswith(suffix))
+
+
 def _identity(person: dict, spec: dict, *, retrieved_at: str) -> Optional[dict]:
     """One API person as a store row, or None when it carries no name.
 
@@ -159,11 +256,17 @@ def _identity(person: dict, spec: dict, *, retrieved_at: str) -> Optional[dict]:
     and the source names the exact endpoint that produced it.
     """
     name = " ".join(str(person.get("name") or "").split())
-    if not name:
-        first = str(person.get("first_name") or "").strip()
-        last = str(person.get("last_name") or "").strip()
-        name = " ".join(x for x in (first, last) if x)
-    if not name:
+    first = str(person.get("first_name") or "").strip()
+    last = str(person.get("last_name") or "").strip()
+    mask = person.get("last_name_obfuscated")
+    if mask is not None:
+        if not first or not isinstance(mask, str) or not re.fullmatch(
+                r"[^\s*]{2}\*+[^\s*]", mask):
+            return None
+        name = first
+    elif not name and first and last:
+        name = f"{first} {last}"
+    if not name or "*" in name:
         return None
     from agents.golden_press.targeting_rules import tier_for_title
 
@@ -172,7 +275,7 @@ def _identity(person: dict, spec: dict, *, retrieved_at: str) -> Optional[dict]:
     organisation = person.get("organization") or {}
     title = " ".join(str(person.get("title") or "").split())
     row = {
-        "contact_id": str(person.get("id") or ""),
+        "contact_id": _contact_id(person.get("id")),
         "spec_id": spec["spec_id"],
         # the rung the RESOLVED title answers, not the first rung sought
         "tier": tier_for_title(spec, title),
@@ -191,6 +294,8 @@ def _identity(person: dict, spec: dict, *, retrieved_at: str) -> Optional[dict]:
                        "source": SOURCE_NAME},
         "email_locked": bool(locked),
     }
+    if mask:
+        row["_surname_mask"] = mask
     # SCREEN AT CONSTRUCTION (operator ruling 2026-08-06). A search-only row
     # is thin -- no geography, no employment history -- so it will usually
     # come back accepted_with_flags on S7, which is the honest answer: an
@@ -216,7 +321,7 @@ def resolve(specs: list, *, key: Optional[str] = None,
             per_page: int = DEFAULT_PER_PAGE,
             poster=None, now: Optional[datetime] = None,
             enrich_emails: bool = False, matcher=None,
-            balance_getter=None,
+            balance_getter=None, previous=None, before_match=None,
             reveal_phone_number: bool = False) -> dict:
     """Resolve every spec into store rows. Loud on every failure path.
 
@@ -236,25 +341,25 @@ def resolve(specs: list, *, key: Optional[str] = None,
             "APOLLO_API_KEY is not set in the environment. The step refuses "
             "rather than writing an empty result that would read as a "
             "tested zero. Add the key yourself; no code path places one.")
-    poster = poster or (lambda payload: _http_post(API_URL, payload, key))
+    live_search = poster is None
     started = now or _utc_now()
     retrieved_at = started.date().isoformat()
 
-    # ONE CALL PER DISTINCT SEARCH, NOT PER SPEC. Ten forecast adjacency
-    # rows routing through one reseller are ten specs and ONE question, and
-    # measured on the live packs that is the common case (apexanalytix: 10
-    # T3 rows, all DEV TECHNOLOGY GROUP). Paying ten credits for one answer
-    # would burn the cap on repeats; the result is attributed back to every
-    # spec that asked, and the dedupe is stated in the receipt.
+    # One free discovery call per distinct search. The result is attributed
+    # back to every spec that asked, and paid matches are deduplicated by ID.
     groups: dict = {}
     for spec in specs:
         payload = search_payload(spec, per_page=per_page)
-        key_tuple = (str(payload["q_organization_name"]).casefold(),
-                     tuple(payload["person_titles"]))
-        groups.setdefault(key_tuple, {"payload": payload, "specs": []})
-        groups[key_tuple]["specs"].append(spec)
+        group = groups.setdefault(_search_key(payload), {"payload": payload, "specs": []})
+        group["specs"].append(spec)
+
+    # Validate the entire run before sending even the first free query.
+    for group in groups.values():
+        payload = group["payload"]
+        group["request"] = _rest_search_payload(payload) if live_search else payload
 
     contacts: list = []
+    outside_role: list = []
     calls = 0
     returned = 0
     locked = 0
@@ -264,7 +369,8 @@ def resolve(specs: list, *, key: Optional[str] = None,
         if calls >= call_cap:
             truncated = True
             break
-        result = poster(group["payload"])
+        result = (_http_post(API_URL, group["request"], key)
+                  if live_search else poster(group["request"]))
         calls += 1
         searched += len(group["specs"])
         people = result.get("people")
@@ -286,7 +392,29 @@ def resolve(specs: list, *, key: Optional[str] = None,
         for person in people:
             if not isinstance(person, dict):
                 continue
+            if (live_search or enrich_emails) and not _exact_role(person, group["payload"]):
+                outside_role.append({
+                    "contact_id": _contact_id(person.get("id")),
+                    "spec_id": anchor["spec_id"],
+                    "why": "Employer or title outside the exact search",
+                })
+                continue
+            if enrich_emails and not reveal_phone_number and person.get("has_email") is False:
+                outside_role.append({
+                    "contact_id": _contact_id(person.get("id")),
+                    "spec_id": anchor["spec_id"],
+                    "why": "Apollo reports no email available",
+                })
+                continue
             row = _identity(person, anchor, retrieved_at=retrieved_at)
+            if person.get("last_name_obfuscated") is not None and (
+                    not enrich_emails or row is None):
+                outside_role.append({
+                    "contact_id": _contact_id(person.get("id")),
+                    "spec_id": anchor["spec_id"],
+                    "why": "Search did not disclose a full name",
+                })
+                continue
             if row is None:
                 continue
             if row.pop("email_locked", False):
@@ -306,6 +434,16 @@ def resolve(specs: list, *, key: Optional[str] = None,
     # runner turns this on explicitly.
     from tools.apollo_credits import SpendRecord
 
+    cached = []
+    if previous and enrich_emails and not reveal_phone_number and contacts:
+        from tools.apollo_reuse import split_cached
+
+        contacts, _, rejected = _eligible(contacts)
+        outside_role.extend(rejected)
+        try:
+            contacts, cached = split_cached(contacts, previous, today=started.date())
+        except ValueError as exc:
+            raise ApolloError("Saved contact identity needs review.") from exc
     spend = SpendRecord()
     spend.calls_made = calls
     enrichment = {"rows": contacts, "estimate": None, "calls": 0,
@@ -316,13 +454,17 @@ def resolve(specs: list, *, key: Optional[str] = None,
             contacts, key=key, matcher=matcher,
             balance_before=spend.balance_before,
             reveal_phone_number=reveal_phone_number, spend=spend,
-            specs=specs)
+            specs=specs, before_match=before_match)
         contacts = enrichment["rows"]
         spend.estimate = enrichment["estimate"]
         spend.balance_after = read_balance(key, getter=balance_getter)
         print(spend.render(), flush=True)
+    if cached:
+        contacts = [*cached, *contacts]
+        print(f"[apollo] reused {len(cached)} saved contact row(s)", flush=True)
 
     receipt = {
+        "contacts_reused": len(cached),
         "attempted": True,
         "source": SOURCE_NAME,
         "enrichment_source": (ENRICH_SOURCE_NAME if enrich_emails else None),
@@ -333,7 +475,7 @@ def resolve(specs: list, *, key: Optional[str] = None,
         "enriched_records": enrichment["matched"],
         "enrich_calls": enrichment["calls"],
         "phone_reveal_requested": bool(reveal_phone_number),
-        "screened_out": enrichment.get("screened_out") or [],
+        "screened_out": outside_role + (enrichment.get("screened_out") or []),
         "started_at": started.isoformat(),
         "specs_read": len(specs),
         "specs_searched": searched,
@@ -378,12 +520,11 @@ def read_balance(key: str, *, getter=None) -> Optional[int]:
     try:
         payload = getter()
     except Exception as exc:  # noqa: BLE001 - diagnostic, never fatal
-        print(f"[apollo] balance unreadable ({type(exc).__name__}: {exc}); "
-              f"the run continues with an unknown balance and the receipt "
-              f"will say so", file=sys.stderr, flush=True)
+        print(f"[apollo] balance unreadable ({type(exc).__name__})",
+              file=sys.stderr, flush=True)
         return None
-    value = (payload or {}).get("num_credits_remaining")
-    if not isinstance(value, int):
+    value = payload.get("num_credits_remaining") if isinstance(payload, dict) else None
+    if type(value) is not int or value < 0:
         print("[apollo] balance endpoint returned no integer "
               "num_credits_remaining; recording unknown rather than "
               "guessing", file=sys.stderr, flush=True)
@@ -405,22 +546,85 @@ def _webhook_probe(key: str, getter=None):
     return getter()
 
 
-def enrich(rows: list, *, key: str, matcher=None, proof=None,
+def _identity_keys(row: dict) -> dict:
+    """Compare only stated identity fields. A missing field proves nothing."""
+    org = row.get("organization")
+    if isinstance(org, dict):
+        org = org.get("name")
+    name = row.get("name") or " ".join(
+        str(row.get(k) or "") for k in ("first_name", "last_name")
+    )
+    fields = {
+        "name": name,
+        "_surname_mask": row.get("_surname_mask"),
+        "organization": org,
+        "title": row.get("title"),
+        "linkedin_url": str(row.get("linkedin_url") or "").strip().rstrip("/"),
+    }
+    return {k: " ".join(str(v).casefold().split()) for k, v in fields.items()
+            if v and str(v).strip()}
+
+
+def _screened(row: dict, reason: str) -> dict:
+    return {"name": row.get("name"), "contact_id": row.get("contact_id"),
+            "spec_id": row.get("spec_id"), "why": reason}
+
+
+def _eligible(rows: list) -> tuple[list, dict, list]:
+    """Keep the original joins, buy once per exact ID and refuse conflicting IDs."""
+    from agents.golden_press.person_screen import REJECT, REJECTED
+
+    identities = {}
+    blocked = {}
+    for row in rows:
+        person_id = _contact_id(row.get("contact_id"))
+        if not person_id:
+            continue
+        screen = row.get("screen") or {}
+        if (screen.get("verdict") == REJECT or screen.get("state") == REJECTED
+                or row.get("role_conflict") or row.get("excluded_reason")):
+            blocked[person_id] = "Existing contact exclusion"
+        identity = identities.setdefault(person_id, {})
+        for field, value in _identity_keys(row).items():
+            if identity.setdefault(field, value) != value:
+                blocked[person_id] = "Conflicting identities for this Apollo ID"
+    accepted, rejected = [], []
+    for row in rows:
+        person_id = _contact_id(row.get("contact_id"))
+        if person_id and person_id not in blocked:
+            accepted.append(row)
+        else:
+            rejected.append(_screened(row, blocked.get(person_id, "Missing Apollo ID")))
+    return accepted, {k: v for k, v in identities.items() if k not in blocked}, rejected
+
+
+def enrich(rows: list, *, key: str, matcher=None, proof=None, phone_consumer=None,
            balance_before: Optional[int] = None,
            reveal_phone_number: bool = False,
            spend: Optional[Any] = None,
-           specs: Optional[list] = None) -> dict:
+           specs: Optional[list] = None, before_match=None) -> dict:
     """Fill work email (and classified phones) for already-searched rows.
 
-    EMAIL ONLY BY DEFAULT. ``reveal_phone_number`` must clear TWO gates: the
-    hard operator switch and the retrieval proof. Both refuse loudly and
-    neither can be satisfied by intention.
+    Live REST supports synchronous work email only. A phone integration needs
+    the switch, retrieval proof and an explicit transport pair. The consumer
+    must return completed matches bound to the provider request ID.
     """
+    from agents.golden_press.person_screen import REJECT, screen_person
+    from agents.golden_press.phone_policy import from_enrichment, merge_phones
     from tools.apollo_credits import (
-        CreditRefusal, RetrievalProof, enforce_cap, estimate, render_estimate)
+        CreditRefusal,
+        RetrievalProof,
+        RetrievalUnproven,
+        enforce_cap,
+        estimate,
+        render_estimate,
+    )
 
-    if not rows:
-        return {"rows": [], "estimate": None, "calls": 0, "matched": 0}
+    rows, identities, screened_out = _eligible(rows)
+    ids = list(identities)
+    if not ids:
+        return {"rows": [], "estimate": None, "calls": 0, "matched": 0,
+                "screened_out": screened_out}
     if reveal_phone_number:
         if not phone_reveal_allowed():
             raise CreditRefusal(
@@ -429,53 +633,92 @@ def enrich(rows: list, *, key: str, matcher=None, proof=None,
                 f"roughly 8 credits per person and its result path was dead "
                 f"on 2026-08-06, which cost 16 credits for nothing.")
         proof = proof or RetrievalProof()
-        proof.require(WEBHOOK_RESULT_PATH,
-                      spend_note="a reveal here would cost roughly "
-                                 f"{8 * len(rows)} direct-dial credit(s)")
+        proof.require(WEBHOOK_RESULT_PATH)
+        if not callable(matcher) or not callable(phone_consumer):
+            raise RetrievalUnproven(
+                "Phone reveal requires a paired request and result consumer. "
+                "The built-in REST transport supports work email only.")
 
     spec_by_id = {str(s.get("spec_id")): s for s in (specs or [])}
-    ids = [r["contact_id"] for r in rows if r.get("contact_id")]
     batches = [ids[i:i + BULK_MATCH_MAX]
                for i in range(0, len(ids), BULK_MATCH_MAX)]
-    est = estimate(len(ids), calls=len(batches), credit_class="match",
+    credit_class = "match_with_phone" if reveal_phone_number else "match"
+    est = estimate(len(ids), calls=len(batches), credit_class=credit_class,
                    balance_before=balance_before)
     print(render_estimate(est), flush=True)
     enforce_cap(est)
+    if balance_before is None and (matcher is None or reveal_phone_number or spend is not None):
+        raise CreditRefusal("Apollo balance unavailable. No match was submitted.")
 
     matcher = matcher or (lambda payload: _http_post(
         BULK_MATCH_URL, payload, key))
     by_id: dict = {}
+    requests_seen = set()
     calls = 0
     for batch in batches:
         payload = {"details": [{"id": person_id} for person_id in batch],
                    "reveal_phone_number": bool(reveal_phone_number)}
-        result = matcher(payload)
+        if before_match is not None:
+            before_match()
         calls += 1
-        matches = (result or {}).get("matches")
+        if spend is not None:
+            spend.calls_made += 1
+        result = matcher(payload)
+        if reveal_phone_number:
+            request_id = result.get("request_id") if isinstance(result, dict) else None
+            if (not isinstance(request_id, str) or not request_id.strip()
+                    or request_id in requests_seen):
+                raise ApolloError("Missing or repeated Apollo phone request ID.")
+            requests_seen.add(request_id)
+            result = phone_consumer(request_id)
+            if not isinstance(result, dict) or result.get("request_id") != request_id:
+                raise ApolloError("Phone result belongs to a different request.")
+        matches = result.get("matches") if isinstance(result, dict) else None
         if not isinstance(matches, list):
             raise ApolloError(
                 f"bulk match returned a {type(matches).__name__} where a "
                 f"matches list was expected")
         for person in matches:
-            if isinstance(person, dict) and person.get("id"):
-                by_id[str(person["id"])] = person
-        if spend is not None:
-            spend.calls_made += calls
-
-    from agents.golden_press.phone_policy import from_enrichment, merge_phones
-    from agents.golden_press.person_screen import screen_person, REJECT
+            if person is None:  # An explicit no-match, never a positional join.
+                continue
+            person_id = _contact_id(person.get("id")) if isinstance(person, dict) else ""
+            if person_id not in batch or person_id in by_id:
+                raise ApolloError("Unknown or duplicate Apollo ID in match response.")
+            expected = identities[person_id]
+            returned = _identity_keys(person)
+            if "_surname_mask" in expected:
+                full_name = returned.pop("name", "")
+                if full_name and not _matches_search_name(expected, full_name):
+                    raise ApolloError("Matched name conflicts with the search identity.")
+                if person.get("first_name") and person.get("last_name"):
+                    parts = f"{person['first_name']} {person['last_name']}"
+                    if " ".join(parts.casefold().split()) != full_name:
+                        raise ApolloError("Matched Apollo name fields disagree.")
+            if any(expected[k] != v for k, v in returned.items() if k in expected):
+                raise ApolloError("Matched Apollo identity differs from the selected contact.")
+            by_id[person_id] = person
 
     merged = []
-    screened_out = []
     for row in rows:
         person = by_id.get(str(row.get("contact_id")))
         row = dict(row)
+        spec = spec_by_id.get(str(row.get("spec_id"))) or {}
+        if person and spec.get("target_org") and _scope_conflict(person, search_payload(spec)):
+            raise ApolloError("Matched Apollo employer differs from the selected organization.")
+        if "_surname_mask" in row:
+            full_name = (person or {}).get("name") or " ".join(
+                str((person or {}).get(k) or "") for k in ("first_name", "last_name"))
+            if (not person or not spec or not _matches_search_name(row, full_name)
+                    or not _exact_role(person, search_payload(spec))):
+                screened_out.append(_screened(row, "Unconfirmed name or current role"))
+                continue
+            del row["_surname_mask"]
+            row["name"] = " ".join(full_name.split())
+            row["provenance"] = {**row["provenance"], "source": ENRICH_SOURCE_NAME}
         if person:
-            # THE SCREEN, on a response already bought for the work email.
-            # It gates the 8-credit reveal and it is the only thing standing
-            # between a plausible false positive and the client artifact.
-            row["screen"] = screen_person(person, spec_by_id.get(
-                str(row.get("spec_id"))) or {})
+            # Preserve each original evidence join and re-screen the richer
+            # profile against its own spec before admitting any channel.
+            row["screen"] = screen_person(person, spec)
             if row["screen"]["verdict"] == REJECT:
                 screened_out.append({
                     "name": row.get("name"), "contact_id": row.get("contact_id"),
@@ -508,7 +751,7 @@ def enrich(rows: list, *, key: str, matcher=None, proof=None,
 
 
 def dry_run(specs: list, *, per_page: int = DEFAULT_PER_PAGE) -> dict:
-    """What the step WOULD send, with no key, no switch, and no call.
+    """Planned searches and REST holds, with no key, no switch, and no call.
 
     A dry run reveals no identity, so it is available whether or not the
     switch is on: the specs it prints are already in the client report.
@@ -519,14 +762,19 @@ def dry_run(specs: list, *, per_page: int = DEFAULT_PER_PAGE) -> dict:
     seen: dict = {}
     for spec in specs:
         payload = search_payload(spec, per_page=per_page)
-        key = (str(payload["q_organization_name"]).casefold(),
-               tuple(payload["person_titles"]))
-        seen.setdefault(key, payload)
+        seen.setdefault(_search_key(payload), payload)
+    holds = []
+    for payload in seen.values():
+        try:
+            _rest_search_payload(payload)
+        except ApolloError as exc:
+            holds.append({"organization": payload["q_organization_name"], "why": str(exc)})
     return {
         "attempted": False,
         "source": SOURCE_NAME,
         "endpoint": API_URL,
         "specs_read": len(specs),
         "planned_calls": len(seen),
+        "rest_holds": holds,
         "searches": list(seen.values()),
     }

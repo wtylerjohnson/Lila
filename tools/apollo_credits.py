@@ -45,6 +45,13 @@ CREDIT_CLASSES = {
     "direct_dial": {"per_record": 8, "pool": "direct_dial_credits",
                     "basis": "measured 2026-08-06: 2 reveals, 16 dial credits"},
 }
+# The standard phone request also matches the person. Reserve both charges
+# against the run cap. This is a budgeting estimate, not a provider quote.
+CREDIT_CLASSES["match_with_phone"] = {
+    "per_record": CREDIT_CLASSES["match"]["per_record"] + CREDIT_CLASSES["direct_dial"]["per_record"],
+    "pool": "credits + direct_dial_credits",
+    "basis": "standard match and phone reveal, measured 2026-08-06",
+}
 
 CREDIT_CAP_ENV = "LILA_APOLLO_CREDIT_CAP"
 # OPERATOR RULING 2026-08-06: a pass covers EVERY buying account, always.
@@ -101,7 +108,7 @@ class RetrievalProof:
     impossible.
     """
 
-    proven: dict = field(default_factory=dict)
+    proven: dict = field(default_factory=dict, init=False)
 
     def prove(self, path: str, probe: Callable[[], Any]) -> bool:
         """Run the zero-cost probe for ``path``. True when it answered.
@@ -110,7 +117,13 @@ class RetrievalProof:
         then refuses the billable call with a named reason.
         """
         try:
-            probe()
+            result = probe()
+            if not (result is True or (
+                isinstance(result, dict) and result.get("ok") is True
+                and not result.get("error")
+            )):
+                self.proven[path] = "probe did not confirm retrieval"
+                return False
         except Exception as exc:  # noqa: BLE001 - a failed probe is a result
             self.proven[path] = f"{type(exc).__name__}: {exc}"[:200]
             return False
@@ -174,6 +187,12 @@ class CostEstimate:
 
 def estimate(people: int, *, calls: int, credit_class: str,
              balance_before: Optional[int] = None) -> CostEstimate:
+    if any(type(n) is not int or n < 0 for n in (people, calls)):
+        raise CreditRefusal("People and calls must be nonnegative integers.")
+    if balance_before is not None and (
+        type(balance_before) is not int or balance_before < 0
+    ):
+        raise CreditRefusal("Invalid Apollo credit balance.")
     if credit_class not in CREDIT_CLASSES:
         raise CreditRefusal(
             f"unknown credit class {credit_class!r}; refusing rather than "

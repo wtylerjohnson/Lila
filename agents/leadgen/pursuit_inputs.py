@@ -190,7 +190,7 @@ def _research(parent, lead, current, stop):
         if deadline and deadline <= current.date():
             blocked = "The buying decision date has arrived. Confirm a new decision."
         refs = (*source.evidence, *(review.evidence if review else ()))
-        return Decision(
+        decision = Decision(
             _id(parent, detail),
             title,
             parent.agency,
@@ -205,6 +205,7 @@ def _research(parent, lead, current, stop):
             stop or blocked,
             bool(review and review.status == "known_opportunity"),
         )
+        return decision, targets
 
     if event:
         gaps = event_gaps(
@@ -242,7 +243,16 @@ def _research(parent, lead, current, stop):
 
 
 def decisions(run: AssessRun, *, today: date) -> tuple[Decision, ...]:
-    """Return decisions in assessment order. The caller supplies the review date."""
+    """Return decisions in assessment order without private channels."""
+    return tuple(d for d, _, _ in _project(run, today=today))
+
+
+def _project(run: AssessRun, *, today: date):
+    """Keep each decision alongside only its own source and reviewed targets.
+
+    Two investigations on the same source can have different participants.
+    Never join the contacts back to a decision using subject_id alone.
+    """
     if today < run.as_of.date():
         raise ValueError("review date precedes the assessment")
     current = max(run.as_of, datetime.combine(today, time.min, tzinfo=run.as_of.tzinfo))
@@ -265,7 +275,10 @@ def decisions(run: AssessRun, *, today: date) -> tuple[Decision, ...]:
         if lead and lead.lead_tier == LeadTier.REJECT:
             blocked = "This lead was rejected."
         if parent.research_subject:
-            result.extend(_research(parent, lead, current, blocked))
+            result.extend(
+                (decision, parent.research_subject, targets)
+                for decision, targets in _research(parent, lead, current, blocked)
+            )
             continue
 
         # Assess links use untyped IDs. Never attach an ambiguous partner edge.
@@ -320,21 +333,20 @@ def decisions(run: AssessRun, *, today: date) -> tuple[Decision, ...]:
                 blocked = "The projected window ended. Refresh the forecast."
         if lead and lead.lead_tier in {LeadTier.HOLD, LeadTier.WATCH}:
             status = f"{status} / {lead.lead_tier.value.capitalize()}"
-        result.append(
-            Decision(
-                _id(parent),
-                parent.title,
-                parent.agency,
-                parent.subject_id,
-                status,
-                requirement,
-                ask,
-                tuple(dict.fromkeys(p.partner_name for p in paths)),
-                (),
-                _sources((*refs, *(e for p in paths for e in p.evidence))),
-                deadline,
-                blocked,
-                window_end=window_end,
-            )
+        decision = Decision(
+            _id(parent),
+            parent.title,
+            parent.agency,
+            parent.subject_id,
+            status,
+            requirement,
+            ask,
+            tuple(dict.fromkeys(p.partner_name for p in paths)),
+            (),
+            _sources((*refs, *(e for p in paths for e in p.evidence))),
+            deadline,
+            blocked,
+            window_end=window_end,
         )
+        result.append((decision, None, ()))
     return tuple(result)

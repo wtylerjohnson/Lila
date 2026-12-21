@@ -106,6 +106,8 @@ def api_build():
     for rel in ("ui/server.py", "ui/index.html", "ui/pursuits.py", "ui/pursuits.html",
                 "ui/pursuit_intake.py", "ui/pursuit_intake.html",
                 "ui/pursuit_meeting.py", "ui/pursuit_meeting.html",
+                "ui/pursuit_cards.py", "ui/pursuit_cards.html",
+                "agents/leadgen/pursuit_contacts.py", "tools/target_approval_check.py",
                 "ui/signal_board_logo_editor.js", "run_searches.py",
                 "run_capture_brief.py", "run_lila_release.py", "run_target.py"):
         p = os.path.join(ROOT, rel)

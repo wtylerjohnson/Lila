@@ -93,6 +93,17 @@ aside button{margin-top:18px}
 .overdue{color:var(--red)}
 .stats{border-top:1px solid var(--line);margin-top:22px;padding-top:15px}
 .stats p{display:flex;gap:10px;justify-content:space-between;font-size:13px;margin-top:6px}
+.contact-check{border-top:1px solid var(--line);margin-top:17px;padding:16px 0}
+.contact-check p{margin-top:5px}
+.contact-check b{font-size:15px}
+.card-link{display:inline-block;padding:8px 13px;background:var(--ink);border-radius:3px;color:white;text-decoration:none;font-weight:bold;font-size:14px}
+.card-link:hover{background:var(--red)}
+.batch{padding:14px 17px;margin:0 0 16px}
+.batch summary{line-height:1.6}
+.batch p,.batch ul,.batch button,.batch textarea{margin-top:9px}
+.batch li{line-height:1.4}
+.batch button{width:auto}
+.card-ready{color:#176038}
 @media(max-width:1110px){
   .layout{grid-template-columns:minmax(205px,27%) minmax(0,1fr)}
   nav{grid-row:1 / span 2}
@@ -140,6 +151,19 @@ aside button{margin-top:18px}
   {% if error %}<p role="alert" class="notice">{{ error }}</p>
   {% elif saved %}<p role="status" class="notice saved">Feedback saved. The play reflects the current record.</p>{% endif %}
   {% if rows %}
+  {% if cards and cards.people %}
+  <details class="panel batch" id="apollo-plan">
+    <summary>Apollo · {{ cards.people|length }} distinct {{ 'person' if cards.people|length == 1 else 'people' }} for {{ ae }} · Up to {{ cards.projected }} credits</summary>
+    <p>One estimate across this AE’s assigned pursuits. Each person appears once. Review the exact fields below.</p>
+    <ul>{% for p in cards.people %}<li><strong>{{ p.name }}</strong> · {{ p.role }}, {{ p.organization }} · {% if p.needs_email %}Work email{% if p.needs_phone %} and mobile{% endif %}{% else %}Mobile{% endif %}</li>{% endfor %}</ul>
+    {% if cards.request %}
+    <p class="small">The request includes Apollo IDs and missing fields only. Paste it into ChatGPT for a quote. Apollo requires approval before spending.</p>
+    <button type="button" id="request-batch" data-source="{{ url_for('pursuits',client_name=client_name,ae=ae,decision_id=selected.id,run_id=run_id,view='estimate',binding=card_binding) }}">Copy Apollo request</button>
+    <span role="status" id="batch-status" class="small"></span>
+    <textarea hidden readonly rows="5" id="batch-text" aria-label="Apollo quote request"></textarea>
+    {% else %}<p class="overdue">{{ cards.blocked }}</p>{% endif %}
+  </details>
+  {% endif %}
   {% if selected and meetings %}
   <section class="briefs panel flex" aria-label="Meeting briefs">
     <b>Meeting briefs</b>
@@ -183,7 +207,7 @@ aside button{margin-top:18px}
       <div id="matches">
         {% for row in rows %}
         <a href="{{ url_for('pursuits',client_name=client_name,ae=ae,decision_id=row.id) }}"{% if selected and row.id == selected.id %} aria-current="page"{% endif %}>
-          <small>{{ row.agency }}</small><strong>{{ row.title }}</strong><small>{{ row.kind }}</small>
+          <small>{{ row.agency }}</small><strong>{{ row.title }}</strong><small>{{ row.kind }}{% if cards and cards.cards[row.id].ready %} · <b class="card-ready">Card ready</b>{% endif %}</small>
         </a>
         {% endfor %}
       </div>
@@ -216,6 +240,21 @@ aside button{margin-top:18px}
           {% if selected.source %}<dt>Basis</dt><dd>{{ selected.source }}</dd>{% endif %}
         </dl>
       </section>
+      {% if card %}
+      <section class="contact-check" aria-label="Pursuit card status">
+        <div class="eyebrow">Pursuit card · Apollo</div>
+        {% if card.ready %}
+        <div class="flex split"><b class="card-ready">{{ card.contacts|length }} verified contacts</b>
+          <a class="card-link" href="{{ url_for('pursuits',client_name=client_name,ae=ae,decision_id=selected.id,run_id=run_id,view='card',binding=card_binding) }}">Open internal card</a>
+        </div>
+        <p class="small">Work email and mobile available for each person. No new lookup needed.</p>
+        {% else %}
+        <b>Draft · {{ card.contacts|length }} of 5 contacts</b>
+        <p>{{ card.reason }}</p>
+        {% if card.queued %}<p class="small">{{ card.queued|length }} in the <a href="#apollo-plan" id="open-batch">Apollo estimate</a> for this card.</p>{% endif %}
+        {% endif %}
+      </section>
+      {% elif card_unavailable %}<p class="notice">Draft · Recheck the current contact records.</p>{% endif %}
       <details>
         <summary>Requirement and evidence</summary>
         <dl>
@@ -326,6 +365,36 @@ if (copy) {
     }
   });
 }
+const openBatch = document.getElementById('open-batch');
+if (openBatch) openBatch.onclick = () => { document.getElementById('apollo-plan').open = true; };
+const requestBatch = document.getElementById('request-batch');
+if (requestBatch) requestBatch.onclick = async () => {
+  const status = document.getElementById('batch-status');
+  const text = document.getElementById('batch-text');
+  text.hidden = true;
+  text.value = '';
+  requestBatch.disabled = true;
+  status.textContent = 'Checking the current records…';
+  try {
+    const result = await fetch(requestBatch.dataset.source, {cache: 'no-store', redirect: 'error'});
+    if (!result.ok) throw Error('stale');
+    const payload = await result.json();
+    if (!payload.request) throw Error('empty');
+    try {
+      await navigator.clipboard.writeText(payload.request);
+      status.textContent = 'Request copied. No credits spent.';
+    } catch {
+      text.hidden = false;
+      text.value = payload.request;
+      text.select();
+      status.textContent = 'Copy the selected request. No credits spent.';
+    }
+  } catch {
+    status.textContent = 'Reopen AE plays to refresh the estimate.';
+  } finally {
+    requestBatch.disabled = false;
+  }
+};
 const search = document.getElementById('filter');
 if (search) {
   const list = document.getElementById('matches');

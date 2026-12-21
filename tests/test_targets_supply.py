@@ -415,8 +415,22 @@ def test_the_runner_writes_the_store_and_prints_the_spend(
         tmp_path, monkeypatch, capsys, switched_on):
     runner = _runner()
     monkeypatch.setenv(targets_store.STORE_DIR_ENV, str(tmp_path))
-    monkeypatch.setattr(runner, "load_specs",
-                        lambda *a, **k: ([_spec()], None))
+    from agents.golden_press.records import EvidencePack, GoldenRecord
+    from agents.golden_press.title_approval import record_title_approval
+    from tools.target_approval_check import title_requests
+
+    spec = _spec()
+    spec["target_org"]["apollo_id"] = "a" * 24
+    pack = EvidencePack(
+        client_name="Acme Networks", generated_at=_NOW.isoformat(),
+        records=[GoldenRecord(record_id="GS35F001", lane="L2_entity_award")],
+        targeting={"specs": [spec]})
+    monkeypatch.setattr(runner, "load_specs", lambda *a, **k: ([spec], pack))
+    monkeypatch.setenv("LILA_REVIEW_DIR", str(tmp_path))
+    request, = title_requests(pack.client_name, [spec], pack)
+    record_title_approval(
+        pack.client_name, motion_id=request.motion_id, titles=request.titles,
+        fingerprint=request.fingerprint, review_dir=str(tmp_path))
     import agents.review as review_mod
     monkeypatch.setattr(review_mod, "target_gate_status",
                         lambda c, **k: (True, []))
