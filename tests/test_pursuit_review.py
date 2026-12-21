@@ -132,6 +132,36 @@ def test_feedback_never_served_as_an_artifact(operator):
             assert result.status_code == 404 and "Training" not in result.text
 
 
+@pytest.mark.parametrize("route", ["/api/file", "/report"])
+def test_private_review_directory_is_case_insensitive(operator, route):
+    op = operator
+    assert op.client.post("/pursuits", data=entry(page(op))).status_code == 303
+    current = op.store.path
+    previous = next(current.parent.glob(".history/**/*.json"))
+    assert (
+        op.client.post("/pursuits", data=entry(page(op), "assign")).status_code == 303
+    )
+    assert previous.read_bytes() != current.read_bytes()
+
+    private = current.parents[1]
+    review = private.parent
+    for file in (previous, current):
+        alias = review.parent / "ReViEw" / "PuRsUiTs" / file.relative_to(private)
+        # Make both spellings refer to the same file on Linux as well as macOS.
+        if not alias.exists():
+            alias.parent.mkdir(parents=True, exist_ok=True)
+            alias.hardlink_to(file)
+        assert alias.samefile(file)
+        result = op.client.get(route, query_string={"path": str(alias)})
+        assert result.status_code == 404 and "Training" not in result.text
+
+    ordinary = review / "pursuits-summary" / "summary.json"
+    ordinary.parent.mkdir()
+    ordinary.write_text('{"title": "Public summary"}')
+    result = op.client.get(route, query_string={"path": str(ordinary)})
+    assert result.status_code == 200 and "Public summary" in result.text
+
+
 @pytest.mark.parametrize(
     "defect",
     [

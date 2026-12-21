@@ -73,6 +73,7 @@ LANES: tuple[tuple[str, str], ...] = (
 _CORPUS_PATH = (Path(__file__).resolve().parents[2]
                 / "data" / "reference" / "polysemy_corpus.json")
 _SYSTEM_DICTIONARIES = ("/usr/share/dict/words", "/usr/dict/words")
+_HUNSPELL_DICTIONARY = Path("/usr/share/hunspell/en_US.dic")
 
 
 def _common_word_products(path: Optional[Path] = None) -> frozenset:
@@ -101,6 +102,18 @@ def load_dictionary() -> tuple[frozenset, bool]:
             return frozenset(words | corpus_words), True
         except OSError:
             continue
+    # Some Linux installations supply English only as a Hunspell dictionary.
+    # Read headwords, without the count, morphology or affix flags. A partial
+    # dictionary must not be reported as a successful system word list.
+    try:
+        with _HUNSPELL_DICTIONARY.open(encoding="utf-8-sig") as fh:
+            declared = int(fh.readline())
+            entries = [line.split()[0].partition("/")[0].lower()
+                       for line in fh if line.strip()]
+        if len(entries) == declared and entries and all(entries):
+            return corpus_words.union(entries), True
+    except (OSError, ValueError):
+        pass
     return frozenset(corpus_words), False
 
 

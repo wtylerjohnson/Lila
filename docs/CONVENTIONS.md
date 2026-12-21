@@ -2583,3 +2583,21 @@ the seller. This selection does not authenticate the seller.
 
 This workflow makes no assessment, approval, release or outreach changes.
 See [operator steps and checks](verification/ae-meetings-066/README.md).
+
+## AE release verification (AE-SHIP-067)
+
+Private seller feedback is excluded from the report and file viewers
+after path resolution, including mixed-case spellings on Mac volumes.
+This protection covers prior versions as well as current records.
+
+For the existing common-word product check, plain system dictionaries
+remain first. If neither is available, a complete installed US English
+Hunspell word list can supply headwords. Discard affix flags and the
+count line. A missing or malformed file keeps the ordinary corpus-only
+behavior. No vendor, qualification or release rule changes.
+
+For a clean regression checkout use the original archived inputs documented
+in [the baseline review](verification/step7-followups-053/REVIEW.md).
+Verify the archive, member paths, sizes and hashes against the saved
+receipts. Restore them only to an isolated test tree. Do not put fixture
+data in the operating checkout or replace private review history.

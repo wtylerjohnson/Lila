@@ -5469,8 +5469,10 @@ def _report_client_slug(full: str) -> Optional[str]:
 
 
 def _private_pursuit_file(full: str) -> bool:
-    # Resolve symlinks and include previous versions in the private subtree.
-    return any(Path(full).is_relative_to((base / "pursuits").resolve())
+    # Both viewers pass realpath, which can preserve the caller's spelling on
+    # a case-insensitive volume. Reserve the entire resolved subtree in all cases.
+    candidate = Path(full.casefold())
+    return any(candidate.is_relative_to(os.path.realpath(base / "pursuits").casefold())
                for base in (Path(REVIEW_DIR), Path(ROOT) / "data" / "review"))
 
 
