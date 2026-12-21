@@ -1452,3 +1452,51 @@ def test_common_agency_quick_toggles_prefill_the_sole_creation_door(browser):
     body = _create_bodies(page)[-1]
     assert body == {"scope": {"agencies": ["DoD"]}, "clone_baseline": True}
     page.close()
+
+
+@pytest.mark.parametrize("native", [False, True], ids=["ae-plays", "native-review"])
+def test_direct_workstation_never_starts_a_competing_home_render(browser, native):
+    payload = _native_strategy_payload() if native else _current_payload()
+    if not native:
+        payload["assess_ledger"] = {"state": "current", "run_id": "fresh-ae-run"}
+    page = _page(browser, dhs_payload=payload)
+    try:
+        # Hold only the home request so it cannot win the navigation race.
+        page.add_init_script("""
+            const original = window.fetch;
+            window.fetch = function(url, ...args) {
+                if (url === '/api/depository') {
+                    window.__homeRequested = true;
+                    return new Promise(() => {});
+                }
+                return original.call(window, url, ...args);
+            };
+        """)
+        url = "http://lila.test/client/netscout/workstation/agency_dhs"
+        page.goto(url)
+        page.wait_for_selector(".client-foundation")
+        link = page.locator('a[href^="/pursuits?"]')
+        if native:
+            assert page.locator(".workstation-early").is_visible()
+            assert link.count() == 0
+        else:
+            assert link.is_visible()
+            assert parse_qs(urlparse(link.get_attribute("href")).query) == {
+                "client_name": ["NETSCOUT"], "run_id": ["fresh-ae-run"],
+            }
+        assert page.url == url
+        assert not page.evaluate("Boolean(window.__homeRequested)")
+        assert all(method == "GET" for method, _path in page._lila_methods)
+    finally:
+        page.close()
+
+
+def test_plain_home_still_loads_the_command_center(browser):
+    page = _page(browser)
+    try:
+        page.goto("http://lila.test/")
+        page.wait_for_selector(".cc2-main")
+        assert ("GET", "/api/depository") in page._lila_methods
+        assert page.locator(".client-foundation").count() == 0
+    finally:
+        page.close()

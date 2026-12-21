@@ -6104,7 +6104,10 @@ const _deepClient = location.pathname.match(/^\/client\/([a-z0-9_]+)\/?$/);
 const _deepContacts = location.pathname === '/'
   && new URLSearchParams(location.search).get('view') === 'contacts';
 const _bootLocation = location.pathname + location.search;
-loadClients(false).then(() => {
+// A late home response can otherwise replace an already opened workstation.
+// Deep links need the client cache, but only the selected view may paint.
+const _bootHome = !(_deepWorkstation || _deepClient || _deepContacts);
+loadClients(false, { paint: _bootHome }).then(() => {
   if (location.pathname + location.search !== _bootLocation) return;
   if (_deepWorkstation) {
     openWorkstation(_deepWorkstation[1], _deepWorkstation[2], { history: 'none' });
