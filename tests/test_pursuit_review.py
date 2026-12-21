@@ -123,7 +123,11 @@ def test_view_save_replay_and_correct_without_taking_action(operator):
 def test_feedback_never_served_as_an_artifact(operator):
     op = operator
     assert op.client.post("/pursuits", data=entry(page(op))).status_code == 303
-    history = next(op.store.path.parent.glob(".history/**/*.json"))
+    history = next(
+        path
+        for path in op.store.path.parent.glob(".history/**/*.json")
+        if path.is_file()
+    )
     link = op.store.path.parents[3] / "indirect.json"
     link.symlink_to(op.store.path)
     for file in (history, op.store.path, link):
@@ -137,7 +141,9 @@ def test_private_review_directory_is_case_insensitive(operator, route):
     op = operator
     assert op.client.post("/pursuits", data=entry(page(op))).status_code == 303
     current = op.store.path
-    previous = next(current.parent.glob(".history/**/*.json"))
+    previous = next(
+        path for path in current.parent.glob(".history/**/*.json") if path.is_file()
+    )
     assert (
         op.client.post("/pursuits", data=entry(page(op), "assign")).status_code == 303
     )
