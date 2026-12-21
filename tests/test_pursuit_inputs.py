@@ -36,7 +36,11 @@ def _bound_case():
     event, refs, target = evidence_case()
     raw = json.loads(target.evidence[0].excerpt)
     raw["organization"] = target.organization
-    return event, refs, target.model_copy(update={"evidence": (ref("contact", canonical(raw)),)})
+    return (
+        event,
+        refs,
+        target.model_copy(update={"evidence": (ref("contact", canonical(raw)),)}),
+    )
 
 
 def _rebind(run, **changes):
@@ -137,7 +141,10 @@ def test_in_memory_press_retains_buyer_supplier_distinction_and_permissions():
     row = _one(run)
     (contact,) = row.contacts
     assert not row.blocked and row.routes == ("Example Supplier",)
-    assert contact.organization == "MDA Enterprise IT" and contact.organization not in row.routes
+    assert (
+        contact.organization == "MDA Enterprise IT"
+        and contact.organization not in row.routes
+    )
     assert contact.name == "Jordan Example" and contact.ask == row.ask
     assert contact.source_url in row.evidence
     assert "jordan@example.mil" not in repr(row) and "2025550101" not in repr(row)
@@ -171,7 +178,9 @@ def test_independent_investigation_does_not_inherit_parent_identity_or_route():
     assert _one(_reviewed(buying_event=None)).id != primary.id
 
 
-@pytest.mark.parametrize("defect", ["listed", "invalid", "missing", "spoof", "unbound", "catchall"])
+@pytest.mark.parametrize(
+    "defect", ["listed", "invalid", "missing", "spoof", "unbound", "catchall"]
+)
 def test_unusable_or_misbound_contacts_are_omitted(defect):
     event, refs, target = _bound_case()
     raw = target.model_dump(mode="json")
@@ -206,11 +215,18 @@ def test_separate_provider_identity_requires_exact_contact_id(provider_id):
     event, refs, target = evidence_case()
     channels = json.loads(target.evidence[0].excerpt)
     channels["provider_contact_id"] = "same"
-    identity = {"contact_id": provider_id, "name": target.name, "organization": target.organization}
+    identity = {
+        "contact_id": provider_id,
+        "name": target.name,
+        "organization": target.organization,
+    }
     target = target.model_copy(
         update={
             "source_kind": "apollo",
-            "evidence": (ref("identity", canonical(identity)), ref("contact", canonical(channels))),
+            "evidence": (
+                ref("identity", canonical(identity)),
+                ref("contact", canonical(channels)),
+            ),
         }
     )
     assert bool(_one(make_run(event, refs, target)).contacts) == (provider_id == "same")
@@ -218,7 +234,9 @@ def test_separate_provider_identity_requires_exact_contact_id(provider_id):
 
 def test_supplier_name_requires_a_matching_claim():
     event, refs, target = evidence_case()
-    row = _one(make_run(event.model_copy(update={"supplier": "Other Firm"}), refs, target))
+    row = _one(
+        make_run(event.model_copy(update={"supplier": "Other Firm"}), refs, target)
+    )
     assert row.blocked and not row.routes
 
 

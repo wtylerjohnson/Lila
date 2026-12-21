@@ -73,7 +73,9 @@ def _id(parent, detail=()):
 
 
 def _url(url):
-    return str(url) if url.scheme == "https" and not (url.username or url.password) else ""
+    return (
+        str(url) if url.scheme == "https" and not (url.username or url.password) else ""
+    )
 
 
 def _sources(refs):
@@ -100,7 +102,11 @@ def _bound_employer(target, channel):
         provider_id = proof.get("provider_contact_id")
         if not provider_id:
             return False
-        records = (_record(ref) for ref in target.evidence if ref.source_url == target.source_url)
+        records = (
+            _record(ref)
+            for ref in target.evidence
+            if ref.source_url == target.source_url
+        )
         matches = [row for row in records if row.get("contact_id") == provider_id]
         if len(matches) != 1 or matches[0].get("name") != target.name:
             return False
@@ -143,12 +149,15 @@ def _contacts(targets, cutoff, current):
             or refs[0].source_url != target.source_url
             or not _bound_employer(target, refs[0])
             or any(
-                ref.retrieved_at and (not ref.retrieved_at.tzinfo or ref.retrieved_at > cutoff)
+                ref.retrieved_at
+                and (not ref.retrieved_at.tzinfo or ref.retrieved_at > cutoff)
                 for ref in target.evidence
             )
         ):
             continue
-        result[key] = Contact(target.name, target.organization, target.next_ask, str(target.source_url))
+        result[key] = Contact(
+            target.name, target.organization, target.next_ask, str(target.source_url)
+        )
     return tuple(row for key, row in result.items() if key not in excluded)
 
 
@@ -156,7 +165,9 @@ def _research(parent, lead, current, stop):
     source = parent.research_subject
     overlay = overlay_for(source)
     event = overlay.buying_event if overlay else None
-    if source.source_kind == "forecast" and withdrawal_evidence(json.loads(source.source_payload_json)):
+    if source.source_kind == "forecast" and withdrawal_evidence(
+        json.loads(source.source_payload_json)
+    ):
         stop = "The source withdrew this forecast. Check for a separate successor."
 
     def investigation(
@@ -261,7 +272,11 @@ def decisions(run: AssessRun, *, today: date) -> tuple[Decision, ...]:
         linked_paths = linked.get(parent.subject_id, ())
         if parent.subject_id in live and parent.subject_id in horizon:
             linked_paths = ()
-        paths = [p for p in linked_paths if p.status not in _RETIRED and _named(p.partner_name)]
+        paths = [
+            p
+            for p in linked_paths
+            if p.status not in _RETIRED and _named(p.partner_name)
+        ]
         window_end = None
         if parent.subject_kind == AssessmentSubjectKind.LIVE_SOLICITATION:
             record = live[parent.subject_id]
@@ -276,8 +291,13 @@ def decisions(run: AssessRun, *, today: date) -> tuple[Decision, ...]:
             if record.classification in _CLOSED or record.recommendation == "no_bid":
                 blocked = "The notice is closed, excluded or marked no bid."
             elif deadline and deadline <= today:
-                blocked = "The notice reached its response deadline. Check for a successor."
-            elif record.classification == LiveClassification.UNSCREENED or record.attachment_gap:
+                blocked = (
+                    "The notice reached its response deadline. Check for a successor."
+                )
+            elif (
+                record.classification == LiveClassification.UNSCREENED
+                or record.attachment_gap
+            ):
                 blocked = "Complete the notice and attachment review."
             elif not requirement or record.recommendation == "none":
                 blocked = "Establish the buyer requirement before selecting a play."

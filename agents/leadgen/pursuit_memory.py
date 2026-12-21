@@ -62,7 +62,9 @@ class Observation(_FrozenContract):
         if (self.kind in ORGANIZATION) != bool(self.organization):
             raise ValueError("Specify an organization only for access or routing.")
         if (self.kind in ACCESS) != bool(self.expires_on):
-            raise ValueError("Specify a meeting or review date for time-limited access.")
+            raise ValueError(
+                "Specify a meeting or review date for time-limited access."
+            )
         if self.expires_on and self.expires_on < self.observed_on:
             raise ValueError("Access cannot end before the observation.")
         return self
@@ -87,9 +89,16 @@ class Memory(_FrozenContract):
         active = {}
         for i, event in enumerate(self.events):
             if event.id != digest(
-                [self.client, self.scope, i, event.model_dump(mode="json", exclude={"id"})]
+                [
+                    self.client,
+                    self.scope,
+                    i,
+                    event.model_dump(mode="json", exclude={"id"}),
+                ]
             ):
-                raise ValueError("Pursuit history does not match this customer or entry.")
+                raise ValueError(
+                    "Pursuit history does not match this customer or entry."
+                )
             if event.kind == "withdraw":
                 original = active.pop(event.target_id, None)
                 if (
@@ -111,7 +120,9 @@ class Memory(_FrozenContract):
     def current(self, today: date) -> tuple[Event, ...]:
         """Replay with an inclusive last day and explicit, dated withdrawals."""
         withdrawn = {
-            e.target_id for e in self.events if e.kind == "withdraw" and e.observed_on <= today
+            e.target_id
+            for e in self.events
+            if e.kind == "withdraw" and e.observed_on <= today
         }
         return tuple(
             e
@@ -151,11 +162,16 @@ class Memory(_FrozenContract):
                 if (
                     e.decision_id == decision_id
                     and key(e.ae) == key(ae)
-                    and observation.model_dump() == e.model_dump(include=set(Observation.model_fields))
+                    and observation.model_dump()
+                    == e.model_dump(include=set(Observation.model_fields))
                 ):
                     return self
-        event = Event(**attrs, id=digest([self.client, self.scope, len(self.events), attrs]))
-        return Memory(client=self.client, scope=self.scope, events=(*self.events, event))
+        event = Event(
+            **attrs, id=digest([self.client, self.scope, len(self.events), attrs])
+        )
+        return Memory(
+            client=self.client, scope=self.scope, events=(*self.events, event)
+        )
 
 
 def routes_for(decision, active, ae: str) -> tuple[str, ...]:
@@ -207,7 +223,9 @@ class Store:
             fcntl.flock(lock, fcntl.LOCK_EX)
             book = self.read()
             if revision != book.revision:
-                raise Conflict("The feedback changed. Reload the latest play before saving.")
+                raise Conflict(
+                    "The feedback changed. Reload the latest play before saving."
+                )
             origin_id, origin_agency = decision.id, decision.agency
             if observation.kind == "withdraw":
                 # A scoped exclusion or relationship can still apply after the
@@ -224,14 +242,19 @@ class Store:
                 if not original:
                     raise ValueError("The observation is unavailable.")
                 if original.decision_id != decision.id:
-                    same_agency = original.kind == "excluded" and key(original.agency) == key(
-                        decision.agency
-                    )
-                    same_route = original.kind in ACCESS and key(original.organization) in {
-                        key(org) for org in routes_for(decision, book.current(today), ae)
+                    same_agency = original.kind == "excluded" and key(
+                        original.agency
+                    ) == key(decision.agency)
+                    same_route = original.kind in ACCESS and key(
+                        original.organization
+                    ) in {
+                        key(org)
+                        for org in routes_for(decision, book.current(today), ae)
                     }
                     if not (same_agency or same_route):
-                        raise ValueError("The observation belongs to a different pursuit.")
+                        raise ValueError(
+                            "The observation belongs to a different pursuit."
+                        )
                     origin_id, origin_agency = original.decision_id, original.agency
             new = book.record(
                 observation,

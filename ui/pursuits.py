@@ -57,9 +57,9 @@ def handle(server):
         if request.content_length is None or request.content_length > 16384:
             return server._no_store({"error": "Feedback form too large."}, 413)
         origin = request.headers.get("Origin")
-        if (origin and origin.rstrip("/") != request.host_url.rstrip("/")) or request.headers.get(
-            "Sec-Fetch-Site", "same-origin"
-        ) != "same-origin":
+        if (
+            origin and origin.rstrip("/") != request.host_url.rstrip("/")
+        ) or request.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
             return server._no_store({"error": "Open the local review page."}, 403)
     form = request.form if post else request.args
     client = form.get("client_name", "")
@@ -67,10 +67,17 @@ def handle(server):
     selected = form.get("decision_id", "")
     run_id = form.get("run_id", "")
     revision = form.get("revision", "")
-    if len(ae) > 120 or len(client) > 300 or (post and not (ae and selected and run_id)):
-        return server._no_store({"error": "Select a client, AE and current decision."}, 400)
+    if (
+        len(ae) > 120
+        or len(client) > 300
+        or (post and not (ae and selected and run_id))
+    ):
+        return server._no_store(
+            {"error": "Select a client, AE and current decision."}, 400
+        )
     if post and not hmac.compare_digest(
-        form.get("token", "").encode(), _token(client, ae, selected, run_id, revision).encode()
+        form.get("token", "").encode(),
+        _token(client, ae, selected, run_id, revision).encode(),
     ):
         return server._no_store({"error": "This form expired. Reload AE plays."}, 403)
     try:
@@ -90,7 +97,9 @@ def handle(server):
         book = store.read()
         if not ae and choice:
             assignments = [
-                e for e in book.current(today) if e.kind == "assign" and e.decision_id == choice.id
+                e
+                for e in book.current(today)
+                if e.kind == "assign" and e.decision_id == choice.id
             ]
             if assignments:
                 ae = max(reversed(assignments), key=lambda e: e.observed_on).ae
@@ -101,7 +110,10 @@ def handle(server):
         return server._no_store({"error": str(exc)}, 409)
     except (ValueError, WorkstationError, OSError, KeyError):
         return server._no_store(
-            {"error": "Unable to verify this assessment or its feedback. Check the saved inputs."}, 409
+            {
+                "error": "Unable to verify this assessment or its feedback. Check the saved inputs."
+            },
+            409,
         )
 
     error, status = "", 200
@@ -109,9 +121,14 @@ def handle(server):
         try:
             raw = {k: form[k] for k in Observation.model_fields if form.get(k)}
             observation = Observation.model_validate(raw)
-            store.append(observation, ae=ae, decision=choice, today=today, revision=revision)
+            store.append(
+                observation, ae=ae, decision=choice, today=today, revision=revision
+            )
             response = redirect(
-                url_for("pursuits", client_name=client, ae=ae, decision_id=selected, saved=1), code=303
+                url_for(
+                    "pursuits", client_name=client, ae=ae, decision_id=selected, saved=1
+                ),
+                code=303,
             )
             response.headers["Cache-Control"] = "no-store"
             return response
@@ -133,7 +150,9 @@ def handle(server):
             ae=ae,
             client_name=client,
             run_id=run.run_id,
-            token=_token(client, ae, choice.id if choice else "", run.run_id, book.revision),
+            token=_token(
+                client, ae, choice.id if choice else "", run.run_id, book.revision
+            ),
             today=today.isoformat(),
             saved=not post and form.get("saved") == "1",
             error=error,
@@ -141,6 +160,10 @@ def handle(server):
         status,
     )
     response.headers.update(
-        {"Cache-Control": "no-store", "Referrer-Policy": "same-origin", "X-Frame-Options": "DENY"}
+        {
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "same-origin",
+            "X-Frame-Options": "DENY",
+        }
     )
     return response
