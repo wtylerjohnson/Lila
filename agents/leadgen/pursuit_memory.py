@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -78,11 +79,21 @@ class Event(Observation):
     id: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+class ReviewMark(_FrozenContract):
+    """No text for rejected suggestions. Accepted quotes live on the event."""
+
+    fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+    source_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+    reviewed_on: date
+    event_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+
 class Memory(_FrozenContract):
-    version: Literal["pursuit-memory.v1"] = "pursuit-memory.v1"
+    version: Literal["pursuit-memory.v1", "pursuit-memory.v2"] = "pursuit-memory.v1"
     client: str
     scope: str
     events: tuple[Event, ...] = ()
+    reviews: tuple[ReviewMark, ...] = ()
 
     @model_validator(mode="after")
     def _history(self):
@@ -111,6 +122,19 @@ class Memory(_FrozenContract):
                     raise ValueError("Withdrawal does not match an active observation.")
             else:
                 active[event.id] = event
+        if self.reviews:
+            if self.version != "pursuit-memory.v2":
+                raise ValueError("Source reviews require version 2.")
+            by_id = {e.id: e for e in self.events if e.kind != "withdraw"}
+            seen = set()
+            for mark in self.reviews:
+                if mark.fingerprint in seen:
+                    raise ValueError("Duplicate source review.")
+                seen.add(mark.fingerprint)
+                if mark.event_id:
+                    e = by_id.get(mark.event_id)
+                    if not e or e.observed_on > mark.reviewed_on:
+                        raise ValueError("Source review does not match a saved event.")
         return self
 
     @property
@@ -170,7 +194,11 @@ class Memory(_FrozenContract):
             **attrs, id=digest([self.client, self.scope, len(self.events), attrs])
         )
         return Memory(
-            client=self.client, scope=self.scope, events=(*self.events, event)
+            version=self.version,
+            client=self.client,
+            scope=self.scope,
+            events=(*self.events, event),
+            reviews=self.reviews,
         )
 
 
@@ -215,9 +243,8 @@ class Store:
             raise ValueError("The pursuit file belongs to a different client or scope.")
         return book
 
-    def append(
-        self, observation: Observation, *, ae: str, decision, today: date, revision: str
-    ) -> Memory:
+    @contextmanager
+    def _locked(self, revision: str):
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with self.path.with_suffix(".lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -226,6 +253,39 @@ class Store:
                 raise Conflict(
                     "The feedback changed. Reload the latest play before saving."
                 )
+            yield book
+
+    @staticmethod
+    def _save_data(book: Memory) -> dict:
+        # Manual feedback on a legacy record keeps its original disk shape.
+        return book.model_dump(
+            mode="json",
+            exclude={"reviews"} if book.version == "pursuit-memory.v1" else set(),
+        )
+
+    def commit_review(self, updated: Memory, *, revision: str) -> None:
+        """Commit the previewed review as a single append under the writer lock."""
+        with self._locked(revision) as book:
+            events = updated.events[len(book.events) :]
+            marks = updated.reviews[len(book.reviews) :]
+            if (
+                updated.client != book.client
+                or updated.scope != book.scope
+                or updated.events[: len(book.events)] != book.events
+                or updated.reviews[: len(book.reviews)] != book.reviews
+                or not marks
+                or any(e.run_id != self.run_id for e in events)
+                or [e.id for e in events] != [m.event_id for m in marks if m.event_id]
+            ):
+                raise Conflict(
+                    "This review no longer matches the current pursuit history."
+                )
+            atomic_write_json(self.path, self._save_data(updated))
+
+    def append(
+        self, observation: Observation, *, ae: str, decision, today: date, revision: str
+    ) -> Memory:
+        with self._locked(revision) as book:
             origin_id, origin_agency = decision.id, decision.agency
             if observation.kind == "withdraw":
                 # A scoped exclusion or relationship can still apply after the
@@ -265,5 +325,5 @@ class Store:
                 today=today,
             )
             if new is not book:
-                atomic_write_json(self.path, new.model_dump(mode="json"))
+                atomic_write_json(self.path, self._save_data(new))
             return new

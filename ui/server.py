@@ -104,6 +104,7 @@ def api_build():
     RESTART NEEDED instead of silently serving yesterday's behavior."""
     newest = 0.0
     for rel in ("ui/server.py", "ui/index.html", "ui/pursuits.py", "ui/pursuits.html",
+                "ui/pursuit_intake.py", "ui/pursuit_intake.html",
                 "ui/signal_board_logo_editor.js", "run_searches.py",
                 "run_capture_brief.py", "run_lila_release.py", "run_target.py"):
         p = os.path.join(ROOT, rel)
@@ -4297,6 +4298,13 @@ def pursuits():
     """Private AE review, independent of Assess and Target approvals."""
     from ui.pursuits import handle
     return handle(sys.modules[__name__])
+
+
+@app.route("/pursuits/intake", methods=["GET", "POST"])
+def pursuit_intake():
+    """Local source review uses the same operator and assessment binding as AE plays."""
+    from ui.pursuits import handle
+    return handle(sys.modules[__name__], intake=True)
 
 
 @app.get("/api/assess/run")

@@ -2497,3 +2497,40 @@ dormant workstations cannot borrow another workstation's evidence.
 
 Regression checks live in `tests/test_pursuit_inputs.py`,
 `tests/test_pursuit_plays.py` and `tests/test_pursuit_review.py`.
+
+## Reviewed email and transcript intake (AE-INTAKE-065)
+
+From a current client workstation, open **AE plays**, select a seller and
+pursuit, then choose **Review an email or transcript**. This is an extension
+of the local feedback form. It neither polls an inbox nor changes the
+assessment, report, approval state or permission to contact anyone.
+
+- `agents/leadgen/pursuit_source.py` reads a single local EML, TXT, VTT or SRT
+  upload of at most 500,000 bytes. The reader favors plain email text and
+  omits attachments. Metadata and speaker labels are unverified. Email HTML
+  and caption conversion are best effort. Line numbers refer to decoded
+  text. Do not treat the file name or sender label as proof of identity.
+- `agents/leadgen/pursuit_extract.py` matches explicit statements. Keep
+  the exact passage. Do not infer a date from relative timing or an agency
+  exclusion from an unnamed territory. These rules can miss paraphrases
+  and context across lines. Use manual feedback for corrections.
+- `agents/leadgen/pursuit_intake.py` turns at most 32 suggestions from up
+  to 100,000 characters into a proposed history. Preview uses the normal
+  play engine. The operator can approve, reject or skip individual updates.
+  Rejection stores a fingerprint. An approved quote is stored in full even
+  when the same sentence also supported a rejected suggestion.
+- `ui/pursuit_intake.py` binds the suggested evidence and final choices
+  to the client, AE, decision, run, day and feedback revision. Only the
+  confirmed preview writes, in one locked transaction. No raw source file
+  is archived. The operator must verify that the passage concerns the
+  selected pursuit. The tool does not authenticate speakers or users.
+- Manual entries retain the original v1 file shape. The first confirmed
+  source review upgrades that client and scope to `pursuit-memory.v2` and
+  preserves all earlier events. Reimporting a reviewed passage does not
+  reactivate withdrawn observations. Correct through **Feedback history**
+  and record a new manual fact when required. An older v1-only checkout
+  cannot read a v2 history. Keep private data and its history out of Git.
+
+Regression coverage in `tests/test_pursuit_source.py`,
+`tests/test_pursuit_extract.py`, `tests/test_pursuit_intake.py` and
+`tests/test_pursuit_intake_ui.py` uses synthetic sales conversations only.

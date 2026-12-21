@@ -49,12 +49,13 @@ def _current(server, client):
     return run
 
 
-def handle(server):
+def handle(server, *, intake=False):
     if not server._signal_board_editor_host_is_loopback():
         return server._no_store({"error": "Local review only."}, 403)
     post = request.method == "POST"
     if post:
-        if request.content_length is None or request.content_length > 16384:
+        limit = 600_000 if intake else 16_384
+        if request.content_length is None or request.content_length > limit:
             return server._no_store({"error": "Feedback form too large."}, 413)
         origin = request.headers.get("Origin")
         if (
@@ -70,14 +71,15 @@ def handle(server):
     if (
         len(ae) > 120
         or len(client) > 300
-        or (post and not (ae and selected and run_id))
+        or ((intake or post) and not (ae and selected and run_id))
     ):
         return server._no_store(
             {"error": "Select a client, AE and current decision."}, 400
         )
+    form_key = ("intake",) if intake else ()
     if post and not hmac.compare_digest(
         form.get("token", "").encode(),
-        _token(client, ae, selected, run_id, revision).encode(),
+        _token(*form_key, client, ae, selected, run_id, revision).encode(),
     ):
         return server._no_store({"error": "This form expired. Reload AE plays."}, 403)
     try:
@@ -114,6 +116,26 @@ def handle(server):
                 "error": "Unable to verify this assessment or its feedback. Check the saved inputs."
             },
             409,
+        )
+
+    if intake:
+        from ui.pursuit_intake import intake_page
+
+        if post and revision != book.revision:
+            return server._no_store(
+                {"error": "Feedback changed. Reopen the source review."}, 409
+            )
+        return intake_page(
+            server,
+            run,
+            inputs,
+            choice,
+            book,
+            store,
+            ae,
+            today,
+            context,
+            token=_token("intake", client, ae, selected, run.run_id, book.revision),
         )
 
     error, status = "", 200

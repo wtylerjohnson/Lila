@@ -82,7 +82,7 @@ def _choose(d: Decision, ae: str, events: list[Event], routes: tuple[str, ...]) 
         (
             "registered",
             "Partner protected",
-            "Check for an uncovered work package with the registered partner.",
+            f"Keep the registered partner on {d.title}. Check with the account owner before proposing another introduction.",
         ),
     ):
         if kind in latest:
@@ -93,6 +93,22 @@ def _choose(d: Decision, ae: str, events: list[Event], routes: tuple[str, ...]) 
                 else ""
             )
             return Play(label, action, ask, e.note, e.source)
+    blocked = {key(e.organization): e for e in events if e.kind == "route_blocked"}
+    available = [org for org in routes if key(org) not in blocked]
+    matched = [
+        e
+        for e in events
+        if e.kind in ACCESS
+        and key(e.organization) in {key(org) for org in available}
+        and (
+            e.kind != "meeting"
+            or (
+                (not d.deadline or e.expires_on < d.deadline)
+                and (not d.window_end or e.expires_on <= d.window_end)
+            )
+        )
+    ]
+    valid_access = {e.id for e in matched}
     # A milestone changes the next step only until a newer decision or route
     # update arrives. Keep the milestone in history and measurement.
     progress = next(
@@ -100,6 +116,7 @@ def _choose(d: Decision, ae: str, events: list[Event], routes: tuple[str, ...]) 
             e.kind
             for e in reversed(events)
             if e.kind not in {"assign", "accepted", "known"}
+            and (e.kind not in ACCESS or e.id in valid_access)
         ),
         "",
     )
@@ -131,21 +148,6 @@ def _choose(d: Decision, ae: str, events: list[Event], routes: tuple[str, ...]) 
             e.source,
         )
 
-    blocked = {key(e.organization): e for e in events if e.kind == "route_blocked"}
-    available = [org for org in routes if key(org) not in blocked]
-    matched = [
-        e
-        for e in events
-        if e.kind in ACCESS
-        and key(e.organization) in {key(org) for org in available}
-        and (
-            e.kind != "meeting"
-            or (
-                (not d.deadline or e.expires_on < d.deadline)
-                and (not d.window_end or e.expires_on <= d.window_end)
-            )
-        )
-    ]
     known = d.known or "known" in latest
     if "installed" in latest:
         focus = f"Which part of {d.title} falls outside the existing installation or entitlement?"
@@ -207,7 +209,7 @@ def _choose(d: Decision, ae: str, events: list[Event], routes: tuple[str, ...]) 
         e = latest.get("known")
         return Play(
             "Existing pursuit",
-            "Check the active account plan for an unresolved decision.",
+            f"Review {d.title} with the current account owner before proposing a new introduction.",
             focus,
             e.note if e else "Already identified in the assessment.",
             e.source if e else "",
@@ -288,6 +290,8 @@ def review(
             "agency": d.agency,
             "status": d.status,
             "kind": play.kind,
+            "action": play.action,
+            "ask": play.ask,
         }
         rows.append(row)
         if (not decision_id and selected is None) or decision_id == d.id:

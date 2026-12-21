@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="same-origin">
+<title>Review seller feedback · {{ bind.client_name }} · LILA</title>
+<style>
+:root{--ink:#151b23;--muted:#525e6c;--line:#d8dce0;--red:#ae1018;--serif:"Times New Roman",Times,serif}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#f5f5f3;color:var(--ink);font:15px/1.47 Arial,sans-serif;overflow-wrap:anywhere}
+a{color:var(--red);text-underline-offset:3px}
+header{background:var(--ink);border-bottom:3px solid #e00;color:white}
+.wrap{margin:auto;max-width:1140px;padding:0 clamp(14px,3vw,40px)}
+.flex{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header .wrap{padding-block:13px}header a{color:inherit;text-decoration:none;font-size:14px}
+.brand{font-weight:bold;letter-spacing:.14em;font-size:20px}
+header span{border-left:1px solid #82848a;margin-left:14px;padding-left:14px;font:22px var(--serif)}
+h1,h2,h3,p,blockquote{margin:0}
+h1{font:normal clamp(30px,3.2vw,44px)/1.06 var(--serif);letter-spacing:-.025em;margin:7px 0 9px}
+h2{font:normal 29px/1.1 var(--serif);margin-bottom:10px}
+h3{font:bold 21px/1.17 var(--serif)}
+p+p{margin-top:8px}
+.context{padding:27px 0 22px}
+.eyebrow, .step{font-size:11px;letter-spacing:.09em;font-weight:bold;text-transform:uppercase}
+.eyebrow{color:var(--red)}
+.step{color:var(--muted);margin:0 0 12px}
+.small,small{font-size:13px;color:var(--muted)}
+.columns{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:20px;align-items:start}
+.box{border:1px solid var(--line);border-top:3px solid var(--ink);background:white;padding:clamp(17px,2.3vw,29px)}
+.fact{border:1px solid var(--line);background:white;padding:20px;margin:12px 0}
+section+section, .box+.box{margin-top:16px}
+aside{position:sticky;top:16px}
+.accent{border-top-color:var(--red)}
+.play h3{margin:7px 0}.play .move{font-size:16px}
+.ask{font:20px/1.29 var(--serif);background:#f8f6f2;border-left:3px solid var(--red);margin-top:14px;padding:12px 14px}
+label{display:block;font-size:13px;font-weight:bold;margin-bottom:4px}
+input,select,textarea,button{font:inherit;border:1px solid #acb4bd;border-radius:3px;background:white;color:inherit;padding:10px;width:100%}
+textarea{display:block;resize:vertical;min-height:130px}
+input[type=file]{background:#f7f8f9}
+input::file-selector-button{background:white;border:1px solid var(--line);padding:5px 10px;border-radius:2px;font-weight:bold;cursor:pointer}
+.field{margin-top:16px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.actions{margin:18px 0 0;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+button{font-weight:bold;font-size:14px;cursor:pointer;width:auto;padding:11px 17px;color:white;background:var(--red);border-color:transparent}
+button:hover{background:#89020a}
+.secondary{color:var(--ink);background:white;border-color:#aeb2b6}
+.secondary:hover{background:#f2f2f2}
+:focus-visible{outline:3px solid #2977ac;outline-offset:3px}
+blockquote{font:21px/1.33 var(--serif);margin:12px 0;white-space:pre-wrap}
+fieldset{border:0;padding:0;margin:16px 0 0;display:flex;gap:10px;flex-wrap:wrap}
+legend{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+fieldset label{display:flex;align-items:center;gap:6px;cursor:pointer;padding:7px 11px;border:1px solid var(--line);border-radius:4px;margin:0}
+input[type=radio]{width:15px;height:15px;margin:0;accent-color:var(--ink)}
+fieldset label:has(input:checked){background:#eceff2;border-color:var(--ink)}
+fieldset label:has([value=approve]:checked){background:#ebf7f1;border-color:#27674e}
+fieldset label:has([value=reject]:checked){background:#fff1ef;border-color:var(--red)}
+.notice{background:#fff1ea;border-left:3px solid var(--red);padding:12px 14px;margin-bottom:16px}
+.rule{border-top:1px solid var(--line);padding-top:14px;margin-top:15px}
+.foot{padding:20px 0 34px}
+.headnote{margin-top:8px}
+.comparison{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:stretch;margin-top:16px}
+.comparison .box{margin:0}
+.approve{color:#166048}.reject{color:var(--red)}
+summary{cursor:pointer;font-weight:bold}details{margin-top:14px}
+@media(max-width:780px){
+ .columns,.comparison{grid-template-columns:1fr}
+ aside{position:static}
+ input,select,textarea{font-size:16px}
+ .context{padding:18px 0}header span{font-size:17px}
+}
+@media(max-width:460px){.pair{grid-template-columns:1fr;gap:0}.fact{padding:14px}.actions button{width:100%}}
+</style>
+</head>
+<body>
+{% macro hidden(name,value) %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endmacro %}
+{% macro identity() %}{% for name,value in bind.items() %}{{ hidden(name,value) }}{% endfor %}{% endmacro %}
+{% macro evidence() %}{{ identity() }}{{ hidden('packet',payload) }}{{ hidden('signature',signature) }}{% endmacro %}
+{% macro play(data,heading,accent=false) %}
+<div class="box play{% if accent %} accent{% endif %}">
+  <div class="{{ 'eyebrow' if accent else 'step' }}">{{ heading }}</div>
+  <h3>{{ data.kind }}</h3>
+  <p class="move">{{ data.action }}</p>
+  {% if data.ask %}<div class="ask">{{ data.ask }}</div>{% endif %}
+</div>
+{% endmacro %}
+<header><div class="wrap flex"><div><a class="brand" href="/">LILA</a><span>Seller feedback</span></div><a href="{{ back }}">← AE plays</a></div></header>
+<main class="wrap">
+  <div class="context">
+    <div class="eyebrow">{{ bind.client_name }} · {{ current.agency }}</div>
+    <h1>{{ current.title }}</h1>
+    <div class="flex"><p>Account executive · <strong>{{ bind.ae }}</strong></p>{% if packet %}<a class="small" href="{{ start }}">Use another source</a>{% endif %}</div>
+  </div>
+  {% if error %}<p role="alert" class="notice">{{ error }}</p>{% endif %}
+  {% if not packet %}
+  <div class="columns">
+    <form class="box accent" id="intake" method="post" action="{{ url_for('pursuit_intake') }}" enctype="multipart/form-data" autocomplete="off">
+      {{ identity() }}{{ hidden('action','scan') }}
+      <div class="step">01 / Source</div>
+      <h2>What did the seller say?</h2>
+      <p>Use one message or a passage about this pursuit. LILA will suggest updates for you to review.</p>
+      <div class="pair">
+        <div class="field"><label for="medium">Source type</label><select name="medium" id="medium"><option value="email">Email</option><option value="transcript">Meeting transcript</option></select></div>
+        <div class="field"><label for="observed_on">Original date</label><input id="observed_on" type="date" name="observed_on" max="{{ today }}"><small>Leave blank for a dated EML file.</small></div>
+      </div>
+      <div class="field"><label for="passage">Paste the seller’s words</label><textarea id="passage" name="passage" rows="6" maxlength="100000" placeholder="Include speaker labels and timestamps when available."></textarea></div>
+      <div class="field"><label for="file">Or choose a file</label><input id="file" type="file" name="file" accept=".txt,.eml,.vtt,.srt"><small>EML, TXT, VTT or SRT up to 500 KB. File type determines how email and captions are read.</small></div>
+      <div class="field"><label for="label">Source label <span class="small">(optional)</span></label><input id="label" name="label" maxlength="150" placeholder="Sender or meeting name"></div>
+      <div class="actions"><button>Find updates</button><a href="{{ back }}">Cancel</a></div>
+    </form>
+    <aside>{{ play(current,'Current play') }}<div class="box">
+      <h3>Local review</h3>
+      <p class="headnote">LILA looks for partner registration, meetings, existing installations and other explicit sales updates.</p>
+      <p class="small">Each approval saves the full quoted passage. Rejections keep a fingerprint to prevent repeat suggestions. No message is sent.</p>
+    </div></aside>
+  </div>
+  {% elif not proposed %}
+  <div class="columns">
+    <form id="choices" method="post" action="{{ url_for('pursuit_intake') }}" autocomplete="off">
+      {{ evidence() }}{{ hidden('action','preview') }}
+      <div class="box accent">
+        <div class="step">02 / Review</div>
+        <h2>{% if not rows %}No explicit updates found{% elif not pending %}All suggestions already reviewed{% else %}{{ pending }} suggestion{{ 's' if pending!=1 }} to review{% endif %}</h2>
+        <p><strong>{{ packet.label }}</strong> · {{ packet.observed_on }}</p>
+        {% if pending %}<p class="small">Check the speaker, pursuit and team impact. Only approve claims that apply here. A single quote can support several suggestions. Each approval saves that full quote.</p>
+        {% elif not rows %}<p>Try a shorter passage with the speaker’s exact words, or record a fact manually in AE plays.</p>{% endif %}
+      </div>
+      {% for r in rows %}
+      <section class="fact">
+        <div class="flex"><h3>{{ r.label }}</h3><span class="small">Line {{ r.item.line }}{% if r.item.speaker %} · {{ r.item.speaker }}{% endif %}</span></div>
+        {% if loop.first or loop.previtem.item.quote != r.item.quote or loop.previtem.item.line != r.item.line %}
+        <blockquote>{{ r.item.quote }}</blockquote>
+        {% else %}<p class="headnote">Supported by the same passage above.</p>{% endif %}
+        <div class="small">{{ r.scope }}</div>
+        {% if r.mark %}
+          <p class="rule small">{{ 'Previously approved' if r.mark.event_id else 'Previously rejected' }} · {{ r.mark.reviewed_on }}</p>
+        {% else %}
+          {% if r.needs_org %}
+          <div class="field">
+            {% if r.item.organization %}<strong>Organization · {{ r.item.organization }}</strong>
+            {% elif routes %}<label for="org_{{ r.i }}">Confirm the organization</label>
+              <select id="org_{{ r.i }}" name="org_{{ r.i }}"><option value="">Select an organization</option>
+                {% for org in routes %}<option{% if org==r.pick.organization %} selected{% endif %}>{{ org }}</option>{% endfor %}
+              </select>
+            {% else %}<p class="small">Add a proposed organization in AE plays first.</p>{% endif %}
+          </div>
+          {% endif %}
+          {% if r.needs_date %}
+          <div class="field">
+            {% if r.item.expires_on %}<strong>Meeting date · {{ r.item.expires_on }}</strong>
+              {% if r.expired %}<p class="small">This date has passed. The meeting cannot be used for an introduction.</p>{% endif %}
+            {% else %}
+              <label for="date_{{ r.i }}">{{ 'Confirmed meeting date' if r.item.kind=='meeting' else 'Recheck relationship on' }}</label>
+              <input type="date" id="date_{{ r.i }}" name="date_{{ r.i }}" min="{{ today }}" value="{{ r.pick.expires_on or '' }}">
+              <small>Confirm the date before approving. Relative dates stay blank.</small>
+            {% endif %}
+          </div>
+          {% endif %}
+          <fieldset><legend>Review {{ r.label }} on line {{ r.item.line }}</legend>
+          {% for val,name in [('skip','Skip'),('approve','Approve'),('reject','Reject')] %}
+            <label><input type="radio" name="decision_{{ r.i }}" value="{{ val }}"{% if val==r.pick.verdict %} checked{% endif %}{% if val=='approve' and (r.expired or (r.needs_org and not routes)) %} disabled{% endif %}>{{ name }}</label>
+          {% endfor %}
+          </fieldset>
+        {% endif %}
+      </section>
+      {% endfor %}
+      <div class="actions">{% if pending %}<button>Preview changes</button>{% endif %}<a href="{{ back }}">Return to AE plays</a></div>
+    </form>
+    <aside>{{ play(current,'Current play') }}<p class="small headnote">No updates have been saved.</p></aside>
+  </div>
+  {% else %}
+  <form id="confirm" method="post" action="{{ url_for('pursuit_intake') }}">
+    {{ evidence() }}{{ hidden('confirmation',confirmation) }}
+    <div class="box">
+      <div class="step">03 / Confirm</div>
+      <h2>What changes for {{ bind.ae }}?</h2>
+      <p>{{ packet.label }} · {{ packet.observed_on }}</p>
+      <p><b>{{ approved }} to approve</b> · {{ rejected }} to reject</p>
+      <div class="comparison">{{ play(current,'Current play') }}{{ play(proposed,'After saving',true) }}</div>
+      {% if current.kind==proposed.kind and current.action==proposed.action and current.ask==proposed.ask %}
+        <p class="headnote">This review leaves the current play unchanged.</p>
+      {% endif %}
+      {% if changes %}<details open><summary>Other pursuits whose next step changes for {{ bind.ae }} ({{ changes|length }})</summary>
+        {% for old,new in changes %}<div class="rule"><b>{{ old.agency }} · {{ old.title }}</b><p class="small">Current · {{ old.action }} {{ old.ask }}</p><p>After saving · {{ new.action }} {{ new.ask }}</p></div>{% endfor %}
+      </details>{% endif %}
+      {% for r in rows if r.pick.verdict!='skip' %}
+        {{ hidden('decision_'~r.i,r.pick.verdict) }}
+        {% if r.pick.organization %}{{ hidden('org_'~r.i,r.pick.organization) }}{% endif %}
+        {% if r.pick.expires_on %}{{ hidden('date_'~r.i,r.pick.expires_on) }}{% endif %}
+        <div class="rule">
+          <div class="flex"><b class="{{ r.pick.verdict }}">{{ r.pick.verdict|capitalize }} · {{ r.label }}</b><small>{{ r.scope }}</small></div>
+          <p class="small">Line {{ r.item.line }}{% if r.item.speaker %} · {{ r.item.speaker }}{% endif %}{% if r.pick.verdict=='approve' and r.needs_org %} · {{ r.item.organization or r.pick.organization }}{% endif %}{% if r.pick.verdict=='approve' and r.needs_date %} · {{ r.item.expires_on or r.pick.expires_on }}{% endif %}</p>
+          {% if loop.first or loop.previtem.item.quote != r.item.quote or loop.previtem.item.line != r.item.line %}
+          <p>{{ r.item.quote }}</p>
+          {% else %}<p>Supported by the same passage above.</p>{% endif %}
+        </div>
+      {% endfor %}
+      <div class="actions"><button name="action" value="commit">Save review</button><button class="secondary" name="action" value="revise">Edit choices</button><a href="{{ back }}">Cancel</a></div>
+    </div>
+  </form>
+  {% endif %}
+  <p class="foot small">Internal use · Feedback affects seller plays only. Assessment evidence and outreach permissions stay unchanged.</p>
+</main>
+</body>
+</html>
