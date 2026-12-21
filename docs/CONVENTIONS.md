@@ -2466,3 +2466,34 @@ store/capture/bound target/render with the network poisoned, plus provider
 shapes, DNC, invalid numbers, wrong types, stale/future observations and the
 existing suppression switch. The client HTML is a separate contact-only edit
 of the user-supplied file; its edit/download/reopen proof is not a fresh release.
+
+## AE plays and seller feedback (AE-PURSUITS-064)
+
+Use **AE plays** on the current client workstation with a current Assess
+ledger. The loopback-only `/pursuits` view reads that ledger and runs Press
+in memory. It does not refresh research, call a provider, build a customer
+report, or change approval, qualification or outreach permission. Early and
+dormant workstations cannot borrow another workstation's evidence.
+
+- `agents/leadgen/pursuit_inputs.py` maps a buying decision or investigation to
+  its exact client, scope, native subject, agency and optional event or
+  investigation identity. A new run or supplier does not create a second
+  pursuit. A changed identity starts a separate history. A proposed route
+  does not establish that a person works there. Only source-bound research
+  contacts can serve as named entry points.
+- `agents/leadgen/pursuit_memory.py` stores dated, sourced observations under
+  the private review directory in `pursuits/<client key>/<scope digest>.json`.
+  Keep these files and their history out of Git and document downloads.
+  Use the form to withdraw a mistaken observation. The store checks revision
+  under a writer lock and preserves both the original and the withdrawal.
+- `agents/leadgen/pursuit_plays.py` applies current constraints before
+  suggesting an action. A meeting or relationship can apply to another
+  pursuit for the same seller, client, scope and matching organization.
+  Match names after case and whitespace normalization only. An agency
+  exclusion applies to one seller. Registration and an existing pursuit
+  apply to the team on that decision. Keep seller notes out of copied text.
+  Outcome counts are distinct current decisions per AE per recorded milestone.
+  They are neither win estimates nor a measure of incremental revenue.
+
+Regression checks live in `tests/test_pursuit_inputs.py`,
+`tests/test_pursuit_plays.py` and `tests/test_pursuit_review.py`.

@@ -1426,9 +1426,13 @@ function makeClientHeader(d) {
          title="the teaser rendering of this assessment; what a prospect may see">SALES →</a>`
     : '<span style="color:var(--muted)" title="this scope has no sales artifact">SALES · unavailable</span>';
   void sales;
+  const plays = d.workstation?.is_legacy_current && d.assess_ledger?.state === 'current'
+    ? `<a class="btn sm ghost" href="/pursuits?client_name=${encodeURIComponent(d.client_name)}&amp;run_id=${encodeURIComponent(d.assess_ledger.run_id)}">AE plays</a>`
+    : '';
   return el(`<div class="chead">
       <button class="btn back sm" onclick="renderHome()" title="back to all clients">← All clients</button>
       ${hlogo}<h1>${esc(d.client_name)}</h1>
+      ${plays}
       <span style="flex:1"></span>
       <span style="font-family:var(--mono),monospace;font-size:11px;letter-spacing:.1em">
         VIEW · <b>INTERNAL</b>

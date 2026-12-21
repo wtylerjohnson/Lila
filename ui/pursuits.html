@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="same-origin">
+<title>AE plays · {{ client_name }} · LILA</title>
+<style>
+:root{--ink:#151b23;--muted:#58616b;--line:#d9dce0;--red:#b50000;--wash:#f5f5f4;--serif:"Times New Roman",Times,serif}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--wash);font:15px/1.48 Arial,Helvetica,sans-serif;color:var(--ink);overflow-wrap:anywhere}
+h1,h2,h3,p,dl,dd,ul,ol{margin:0}
+a{color:var(--red);text-underline-offset:3px}
+:focus-visible{outline:3px solid #3579bc;outline-offset:2px}
+button,input,textarea,select{font:inherit;color:inherit;border:1px solid #b4bac1;border-radius:3px;padding:9px 10px;width:100%;background:white}
+input,textarea,select{font-size:14px}
+textarea{display:block;resize:vertical}
+button,summary{font-weight:bold;cursor:pointer}
+button{background:var(--red);color:white;border-color:transparent;font-size:14px}
+button:hover{background:#910000}
+label{display:block;font-size:13px;font-weight:bold;margin-bottom:4px}
+.caption,.eyebrow,dt{font-size:11px;font-weight:bold;letter-spacing:.095em;text-transform:uppercase}
+.eyebrow{color:var(--red)}
+.small,small{font-size:13px;color:var(--muted)}
+.bar{background:var(--ink);color:white;border-bottom:3px solid #e00}
+.inner{max-width:1510px;margin:auto;padding:0 clamp(16px,2.6vw,40px)}
+.flex{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.split{justify-content:space-between}
+.bar .inner{padding-block:13px}
+.brand{font-size:20px;letter-spacing:.13em;color:white;text-decoration:none;font-weight:bold}
+.bar h1{font:normal 23px var(--serif);border-left:1px solid #69707a;padding-left:14px}
+.bar a:not(.brand){font-size:13px;color:white}
+.client{font-size:17px;font-weight:bold}
+.context{padding-block:18px}
+.context form{gap:7px}
+.context input{width:205px}
+.context label{margin:0 4px 0 0}
+.context button{background:var(--ink);width:auto}
+.layout{display:grid;grid-template-columns:minmax(206px,21fr) minmax(0,50fr) minmax(294px,26fr);gap:18px;padding-bottom:34px;align-items:start}
+.panel{background:white;border:1px solid var(--line);border-radius:4px}
+nav{position:sticky;top:14px}
+nav header{padding:16px}
+nav input{margin-top:8px}
+#matches{overflow:auto;max-height:calc(100vh - 276px);scrollbar-width:thin}
+#matches a{padding:14px 16px;border-top:1px solid var(--line);text-decoration:none;color:var(--ink);display:block;font-size:14px}
+#matches a:hover{background:var(--wash)}
+#matches a[aria-current]{box-shadow:inset 3px 0 var(--red);background:#fff5f3}
+#matches strong{display:block;line-height:1.35;margin:4px 0}
+#matches small{display:block}
+#empty{padding:0 16px 16px}
+article{padding:clamp(18px,2.2vw,32px);border-top:3px solid var(--ink)}
+h2{font:normal clamp(28px,2.65vw,40px)/1.06 var(--serif);letter-spacing:-.02em;margin:8px 0 12px}
+h3{font:bold 21px/1.2 var(--serif)}
+.byline{font-size:13px;gap:8px 20px}
+.byline span{color:var(--muted)}
+.play{border-top:1px solid var(--line);margin:20px 0;padding-top:18px}
+.play h3{margin:4px 0 8px}
+.action{font-size:17px}
+.ask{background:#f6f5f2;border-left:3px solid var(--red);padding:14px 18px;margin-top:16px}
+.ask p{font:normal 21px/1.27 var(--serif);margin-top:4px}
+dt{margin:15px 0 3px;color:var(--muted)}
+dd{font-size:14px;white-space:pre-line}
+details{border-top:1px solid var(--line);padding:14px 0}
+details:last-child{padding-bottom:0}
+summary{font-size:14px}
+details ul{padding-left:18px}
+li{margin:8px 0}
+ol{list-style:none;padding:0}
+ol li{padding:12px 0 0 13px;border-left:2px solid var(--line);font-size:14px}
+ol p{margin:4px 0}
+.undo,.copy{padding:3px 0;background:none;border:none;color:var(--red);font-size:13px;width:auto}
+.copy{padding:5px 10px;border:1px solid var(--line);color:var(--ink)}
+.copy:hover{background:var(--wash);border-color:var(--ink)}
+#manual{margin-top:12px}
+.undo:hover{background:none;text-decoration:underline}
+aside{padding:20px}
+aside h3{margin-bottom:8px}
+aside label{margin-top:13px}
+aside button{margin-top:18px}
+#scope{margin-top:6px}
+.notice{padding:12px 16px;margin-bottom:14px;border-left:3px solid var(--red);background:#fff0ee}
+.saved{border-color:#257449;background:#edf6ef}
+.stats{border-top:1px solid var(--line);margin-top:22px;padding-top:15px}
+.stats p{display:flex;gap:10px;justify-content:space-between;font-size:13px;margin-top:6px}
+@media(max-width:1110px){
+  .layout{grid-template-columns:minmax(205px,27%) minmax(0,1fr)}
+  nav{grid-row:1 / span 2}
+  aside{grid-column:2}
+}
+@media(max-width:760px){
+  .layout{display:flex;flex-direction:column;align-items:stretch;gap:12px}
+  nav{position:static}
+  nav header{display:flex;align-items:center;gap:12px;padding:10px 14px}
+  nav input{margin:0;flex:1}
+  #matches{max-height:120px}
+  #matches a{padding:9px 14px}
+  #matches a small:last-child{display:none}
+  .context{padding-block:12px}
+  .context form{width:100%}
+  .context input{width:0;flex:1}
+  .bar .inner{padding-block:10px}
+  input,select,textarea{font-size:16px}
+}
+</style>
+</head>
+<body>
+{% macro binding() %}
+  {% for name, value in [('client_name',client_name),('ae',ae),('decision_id',selected.id),('run_id',run_id),('revision',revision),('token',token)] %}
+  <input type="hidden" name="{{ name }}" value="{{ value }}">
+  {% endfor %}
+{% endmacro %}
+<header class="bar">
+  <div class="inner flex split">
+    <div class="flex"><a class="brand" href="/">LILA</a><h1>AE plays</h1></div>
+    <a href="/">Command Center</a>
+  </div>
+</header>
+<main class="inner">
+  <div class="context flex split">
+    <div><div class="client">{{ client_name }}</div><p class="small">Internal review only. No outreach is sent.</p></div>
+    <form class="flex" method="get" action="{{ url_for('pursuits') }}">
+      <input type="hidden" name="client_name" value="{{ client_name }}">
+      {% if selected %}<input type="hidden" name="decision_id" value="{{ selected.id }}">{% endif %}
+      <label for="ae">Account executive</label>
+      <input id="ae" name="ae" maxlength="120" value="{{ ae }}" placeholder="Full name" autocomplete="off" required>
+      <button>View plays</button>
+    </form>
+  </div>
+  {% if error %}<p role="alert" class="notice">{{ error }}</p>
+  {% elif saved %}<p role="status" class="notice saved">Feedback saved. The play reflects the current record.</p>{% endif %}
+  {% if rows %}
+  <div class="layout">
+    <nav class="panel" aria-label="Pursuits">
+      <header>
+        <div class="flex split"><label class="caption" for="filter">Pursuits</label><small id="count" aria-live="polite">{{ rows|length }}</small></div>
+        <input type="search" id="filter" placeholder="Search agency or title" aria-label="Search pursuits">
+      </header>
+      <div id="matches">
+        {% for row in rows %}
+        <a href="{{ url_for('pursuits',client_name=client_name,ae=ae,decision_id=row.id) }}"{% if selected and row.id == selected.id %} aria-current="page"{% endif %}>
+          <small>{{ row.agency }}</small><strong>{{ row.title }}</strong><small>{{ row.kind }}</small>
+        </a>
+        {% endfor %}
+      </div>
+      <p id="empty" class="small" hidden>No matching pursuits.</p>
+    </nav>
+    {% if selected %}
+    <article class="panel">
+      <div class="eyebrow" id="agency">{{ selected.agency }}</div>
+      <h2>{{ selected.title }}</h2>
+      <div class="flex byline">
+        <div>Owner · <b>{{ selected.owner or 'Unassigned' }}</b></div>
+        {% if ae and selected.owner|default('',true)|lower != ae|lower %}<div>Preview for <b id="preview">{{ ae }}</b></div>{% endif %}
+        <span>{{ selected.status }}</span>
+        {% if selected.deadline %}<b>Deadline {{ selected.deadline }}</b>{% endif %}
+      </div>
+      <section class="play">
+        <div class="flex split">
+          <div class="eyebrow">Next move</div>
+          {% if selected.action and ae %}<div class="flex"><small aria-live="polite" id="copied"></small><button type="button" id="copy" class="copy" hidden>Copy draft</button></div>{% endif %}
+        </div>
+        <h3>{{ selected.kind }}</h3>
+        <p class="action">{{ selected.action }}</p>
+        {% if selected.ask %}<div class="ask"><div class="eyebrow">Ask</div><p>{{ selected.ask }}</p></div>{% endif %}
+        <div id="manual" hidden>
+          <label for="draft">Select and copy this draft</label>
+          <textarea id="draft" rows="5" readonly></textarea>
+        </div>
+        <dl>
+          {% if selected.reason %}<dt>Why this move</dt><dd>{{ selected.reason }}</dd>{% endif %}
+          {% if selected.source %}<dt>Basis</dt><dd>{{ selected.source }}</dd>{% endif %}
+        </dl>
+      </section>
+      <details>
+        <summary>Requirement and evidence</summary>
+        <dl>
+          {% if selected.requirement %}<dt>Buyer requirement</dt><dd>{{ selected.requirement }}</dd>{% endif %}
+          {% if selected.routes %}<dt>Organizations</dt><dd>{{ selected.routes|join(' · ') }}</dd>{% endif %}
+          {% if selected.evidence %}<dt>Evidence</dt><dd><ul>
+          {% for item in selected.evidence %}
+            <li>{% if item.startswith('https://') %}<a href="{{ item }}" target="_blank" rel="noopener noreferrer">{{ item }}</a>{% else %}{{ item }}{% endif %}</li>
+          {% endfor %}
+          </ul></dd>{% endif %}
+          <dt>Assessment run</dt><dd class="small">{{ run_id }}</dd>
+        </dl>
+      </details>
+      <details{% if saved %} open{% endif %}>
+        <summary>Feedback history ({{ selected.history|length }})</summary>
+        <ol>
+          {% set current_decisions = rows|map(attribute='id')|list %}
+          {% for event in selected.history %}
+          <li>
+            <div class="flex split"><strong>{{ event.kind }}</strong><small>{{ event.observed_on }}</small></div>
+            <p class="small">{{ event.ae }}{% if event.organization %} · {{ event.organization }}{% endif %}{% if event.expires_on|default(none) %} · Through {{ event.expires_on }}{% endif %}{% if not event.active %} · Inactive{% else %} · Active{% endif %}</p>
+            <p>{{ event.note }}</p>
+            <p class="small">Source · {{ event.source }}</p>
+            {% if event.active and ae and event.withdrawable %}
+            <form method="post" action="{{ url_for('pursuits') }}">
+              {{ binding() }}
+              <input type="hidden" name="kind" value="withdraw">
+              <input type="hidden" name="target_id" value="{{ event.id }}">
+              <input type="hidden" name="note" value="Removed from active feedback">
+              <input type="hidden" name="source" value="Operator correction">
+              <input type="hidden" name="observed_on" value="{{ today }}">
+              <button class="undo">Withdraw feedback</button>
+            </form>
+            {% elif event.active and ae %}
+            <p class="small">{% if event.decision_id in current_decisions %}<a href="{{ url_for('pursuits',client_name=client_name,ae=event.ae,decision_id=event.decision_id) }}">Correct on the original pursuit</a>{% else %}The original pursuit is outside this assessment. Open it under {{ event.ae }} to correct this entry.{% endif %}</p>
+            {% endif %}
+          </li>
+          {% else %}<li>No feedback recorded.</li>{% endfor %}
+        </ol>
+      </details>
+    </article>
+    <aside class="panel">
+      <h3>Record feedback</h3>
+      {% if ae %}
+      <form method="post" action="{{ url_for('pursuits') }}" id="feedback">
+        {{ binding() }}
+        <label for="kind">What changed?</label>
+        <select id="kind" name="kind" required>
+          <option value="">Choose an update</option>
+          {% for value, label in kinds.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+        </select>
+        <p class="small" id="scope" data-ae="{{ ae }}" aria-live="polite"></p>
+        <div id="org-field">
+          <label for="organization">Organization</label>
+          <input id="organization" name="organization" maxlength="160" list="orgs" autocomplete="off">
+          <datalist id="orgs">{% for org in selected.routes %}<option value="{{ org }}"></option>{% endfor %}</datalist>
+        </div>
+        <label for="observed_on">Date observed</label>
+        <input type="date" name="observed_on" id="observed_on" max="{{ today }}" value="{{ today }}" required>
+        <div id="expires-field">
+          <label for="expires_on">Access ends</label>
+          <input type="date" name="expires_on" id="expires_on" min="{{ today }}">
+        </div>
+        <label for="source">Source</label>
+        <input id="source" name="source" placeholder="Email, meeting or document" required maxlength="300">
+        <label for="note">Details</label>
+        <textarea id="note" name="note" rows="3" placeholder="What did the seller confirm?" required maxlength="800"></textarea>
+        <button>Save feedback</button>
+      </form>
+      {% else %}
+      <p class="small"><a href="#ae">Enter an account executive</a> to review their plays and record feedback.</p>
+      {% endif %}
+      {% if metrics and ae %}
+      <section class="stats">
+        <div class="caption">Recorded outcomes</div>
+        <small>Distinct pursuits for {{ ae }} in this assessment</small>
+        {% for label, count in metrics.items() %}<p>{{ label }} <b>{{ count }}</b></p>{% endfor %}
+      </section>
+      {% endif %}
+    </aside>
+    {% endif %}
+  </div>
+  {% elif not error %}<p class="notice">This assessment contains no pursuits.</p>{% endif %}
+</main>
+<script>
+const copy = document.getElementById('copy');
+if (copy) {
+  copy.hidden = false;
+  copy.addEventListener('click', async () => {
+    // Select only seller-facing text. Never copy the rationale, source or feedback.
+    const text = selector => document.querySelector(selector)?.textContent.trim();
+    const draft = [text('#agency') + ' | ' + text('article h2'), text('.action'), text('.ask p')]
+      .filter(Boolean).join('\n\n');
+    try {
+      await navigator.clipboard.writeText(draft);
+      document.getElementById('copied').textContent = 'Draft copied';
+    } catch {
+      document.getElementById('manual').hidden = false;
+      const field = document.getElementById('draft');
+      field.value = draft;
+      field.select();
+    }
+  });
+}
+const search = document.getElementById('filter');
+if (search) {
+  const list = document.getElementById('matches');
+  const current = list.querySelector('[aria-current]');
+  if (current) list.scrollTop = current.offsetTop - list.offsetTop;
+  search.addEventListener('input', () => {
+    const term = search.value.trim().toLowerCase();
+    let count = 0;
+    for (const row of list.children) {
+      row.hidden = !row.textContent.toLowerCase().includes(term);
+      if (!row.hidden) count++;
+    }
+    document.getElementById('count').textContent = count;
+    document.getElementById('empty').hidden = count > 0;
+  });
+}
+const kind = document.getElementById('kind');
+function updateFields() {
+  const value = kind.value;
+  const access = ['meeting','relationship'].includes(value);
+  for (const [id, show] of [['org-field',access || ['route','route_blocked'].includes(value)],['expires-field',access]]) {
+    const field = document.getElementById(id);
+    const input = field.querySelector('input');
+    field.hidden = input.disabled = !show;
+    input.required = show;
+  }
+  document.querySelector('label[for=expires_on]').textContent = value === 'meeting' ? 'Meeting or training date' : 'Recheck relationship on';
+  document.getElementById('scope').textContent =
+    !value ? '' : value === 'assign' ? 'Assign this pursuit to ' + document.getElementById('scope').dataset.ae + '.' :
+    access ? 'Applies to this AE across matching pursuits for this client and scope.' :
+    value === 'excluded' ? 'Excludes this agency for this AE across pursuits.' :
+    ['registered','known','stopped','installed','partner_needed'].includes(value) ? 'Applies to the whole team on this pursuit.' :
+    value === 'route_blocked' ? 'Blocks this organization for this AE on this pursuit.' :
+    value === 'route' ? 'Proposes this organization for this AE on this pursuit.' : 'Applies to this AE on this pursuit.';
+}
+if (kind) {
+  kind.addEventListener('change', updateFields);
+  window.addEventListener('pageshow', updateFields);
+  updateFields();
+}
+</script>
+</body>
+</html>

@@ -103,7 +103,7 @@ def api_build():
     """Staleness detector: if any core file is newer than the boot, the UI shows
     RESTART NEEDED instead of silently serving yesterday's behavior."""
     newest = 0.0
-    for rel in ("ui/server.py", "ui/index.html",
+    for rel in ("ui/server.py", "ui/index.html", "ui/pursuits.py", "ui/pursuits.html",
                 "ui/signal_board_logo_editor.js", "run_searches.py",
                 "run_capture_brief.py", "run_lila_release.py", "run_target.py"):
         p = os.path.join(ROOT, rel)
@@ -4292,6 +4292,13 @@ def api_review_target_approve():
     return jsonify({"target_approved": True})
 
 
+@app.route("/pursuits", methods=["GET", "POST"])
+def pursuits():
+    """Private AE review, independent of Assess and Target approvals."""
+    from ui.pursuits import handle
+    return handle(sys.modules[__name__])
+
+
 @app.get("/api/assess/run")
 def api_assess_run():
     """Read the exact immutable intelligence run presented at review."""
@@ -5445,6 +5452,12 @@ def _report_client_slug(full: str) -> Optional[str]:
     return None
 
 
+def _private_pursuit_file(full: str) -> bool:
+    # Resolve symlinks and include previous versions in the private subtree.
+    return any(Path(full).is_relative_to((base / "pursuits").resolve())
+               for base in (Path(REVIEW_DIR), Path(ROOT) / "data" / "review"))
+
+
 def report_page():
     """Serve a deliverable as a real page. Reachable roots: <repo>/data and the
     operator's Desktop client folders (the mirrored docs shelf)."""
@@ -5453,7 +5466,7 @@ def report_page():
     desktop_root = os.path.realpath(_desktop_root())
     full = os.path.realpath(rel if os.path.isabs(rel) else os.path.join(ROOT, rel))
     allowed = full.startswith(data_root + os.sep) or full.startswith(desktop_root + os.sep)
-    if not allowed or not os.path.isfile(full):
+    if not allowed or _private_pursuit_file(full) or not os.path.isfile(full):
         return "not found", 404
     if full.endswith((".html", ".pdf")):
         slug = _report_client_slug(full)
@@ -5501,7 +5514,8 @@ def api_file():
         and full.startswith(clients_root + os.sep)
     )
     data_allowed = full.startswith(data_root + os.sep)
-    if not (data_allowed or profile_allowed) or not os.path.isfile(full):
+    if (not (data_allowed or profile_allowed) or _private_pursuit_file(full)
+            or not os.path.isfile(full)):
         return jsonify({"error": "not found"}), 404
     image_mimes = {
         ".png": "image/png",

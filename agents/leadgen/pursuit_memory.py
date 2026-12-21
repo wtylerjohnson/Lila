@@ -1,0 +1,246 @@
+"""Private operator observations, separate from Assess evidence and permissions."""
+
+from __future__ import annotations
+
+import fcntl
+from datetime import date
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, model_validator
+
+from agents.assess.contracts import AssessRun
+from agents.assess.ledger import assess_client_storage_key
+from agents.assess.research_subjects import digest
+from tools.artifacts import atomic_write_json
+
+from ._base import _FrozenContract
+
+KINDS = {
+    "assign": "Assigned owner",
+    "meeting": "Upcoming meeting or training",
+    "relationship": "Existing relationship",
+    "route": "Proposed organization",
+    "route_blocked": "Route already tried",
+    "excluded": "Outside AE territory",
+    "registered": "Partner already registered",
+    "known": "Already pursuing",
+    "partner_needed": "Delivery partner needed",
+    "installed": "Product already installed",
+    "accepted": "Play accepted",
+    "executed": "Action taken",
+    "conversation": "Decision-maker conversation",
+    "advanced": "Buying decision advanced",
+    "stopped": "Pursuit stopped",
+}
+ACCESS = {"meeting", "relationship"}
+ORGANIZATION = ACCESS | {"route", "route_blocked"}
+TEAM = {"assign", "registered", "known", "stopped", "installed", "partner_needed"}
+OUTCOMES = ("accepted", "executed", "conversation", "advanced", "stopped")
+
+
+def key(text: str) -> str:
+    """No fuzzy matches, parent-company expansions or guessed aliases."""
+    return " ".join(text.split()).casefold()
+
+
+class Observation(_FrozenContract):
+    kind: str
+    observed_on: date
+    source: str = Field(min_length=1, max_length=300)
+    note: str = Field(min_length=1, max_length=800)
+    organization: str = Field(default="", max_length=160)
+    expires_on: date | None = None
+    target_id: str = ""
+
+    @model_validator(mode="after")
+    def _fields(self):
+        if self.kind not in KINDS and self.kind != "withdraw":
+            raise ValueError("Choose a feedback type.")
+        if (self.kind == "withdraw") != bool(self.target_id):
+            raise ValueError("Select one observation to withdraw.")
+        if (self.kind in ORGANIZATION) != bool(self.organization):
+            raise ValueError("Specify an organization only for access or routing.")
+        if (self.kind in ACCESS) != bool(self.expires_on):
+            raise ValueError("Specify a meeting or review date for time-limited access.")
+        if self.expires_on and self.expires_on < self.observed_on:
+            raise ValueError("Access cannot end before the observation.")
+        return self
+
+
+class Event(Observation):
+    ae: str = Field(min_length=1, max_length=120)
+    agency: str = Field(min_length=1)
+    decision_id: str = Field(pattern=r"^[a-f0-9]{64}$")
+    run_id: str = Field(min_length=1)
+    id: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class Memory(_FrozenContract):
+    version: Literal["pursuit-memory.v1"] = "pursuit-memory.v1"
+    client: str
+    scope: str
+    events: tuple[Event, ...] = ()
+
+    @model_validator(mode="after")
+    def _history(self):
+        active = {}
+        for i, event in enumerate(self.events):
+            if event.id != digest(
+                [self.client, self.scope, i, event.model_dump(mode="json", exclude={"id"})]
+            ):
+                raise ValueError("Pursuit history does not match this customer or entry.")
+            if event.kind == "withdraw":
+                original = active.pop(event.target_id, None)
+                if (
+                    not original
+                    or key(original.ae) != key(event.ae)
+                    or original.decision_id != event.decision_id
+                    or original.agency != event.agency
+                    or event.observed_on < original.observed_on
+                ):
+                    raise ValueError("Withdrawal does not match an active observation.")
+            else:
+                active[event.id] = event
+        return self
+
+    @property
+    def revision(self) -> str:
+        return digest(self.model_dump(mode="json"))
+
+    def current(self, today: date) -> tuple[Event, ...]:
+        """Replay with an inclusive last day and explicit, dated withdrawals."""
+        withdrawn = {
+            e.target_id for e in self.events if e.kind == "withdraw" and e.observed_on <= today
+        }
+        return tuple(
+            e
+            for e in self.events
+            if e.kind != "withdraw"
+            and e.id not in withdrawn
+            and e.observed_on <= today
+            and (not e.expires_on or today <= e.expires_on)
+        )
+
+    def record(
+        self,
+        observation: Observation,
+        *,
+        ae: str,
+        decision_id: str,
+        agency: str,
+        run_id: str,
+        today: date,
+    ) -> Memory:
+        if observation.observed_on > today:
+            raise ValueError("The observation cannot be future-dated.")
+        if observation.expires_on and observation.expires_on < today:
+            raise ValueError("The meeting or review date has passed.")
+        attrs = dict(
+            observation.model_dump(mode="json"),
+            ae=ae.strip(),
+            agency=agency.strip(),
+            run_id=run_id.strip(),
+            decision_id=decision_id,
+        )
+        if observation.kind == "withdraw":
+            if not any(e.id == observation.target_id for e in self.current(today)):
+                raise ValueError("The observation is no longer active.")
+        else:
+            for e in self.current(today):
+                if (
+                    e.decision_id == decision_id
+                    and key(e.ae) == key(ae)
+                    and observation.model_dump() == e.model_dump(include=set(Observation.model_fields))
+                ):
+                    return self
+        event = Event(**attrs, id=digest([self.client, self.scope, len(self.events), attrs]))
+        return Memory(client=self.client, scope=self.scope, events=(*self.events, event))
+
+
+def routes_for(decision, active, ae: str) -> tuple[str, ...]:
+    proposed = [
+        e.organization
+        for e in reversed(active)
+        if e.kind == "route" and e.decision_id == decision.id and key(e.ae) == key(ae)
+    ]
+    unique = {}
+    for name in (*proposed, *decision.routes):
+        unique.setdefault(key(name), name)
+    return tuple(unique.values())
+
+
+class Conflict(ValueError):
+    """Another tab or operator has updated the customer record."""
+
+
+class Store:
+    """One versioned, private review history per exact client and collection scope."""
+
+    def __init__(self, review_dir: str | Path, run: AssessRun):
+        scope = run.scope.model_dump(mode="json")
+        scope["agencies"].sort(key=lambda a: (a["name"], a["abbr"] or ""))
+        self.empty = Memory(client=run.client_name, scope=digest(scope))
+        self.run_id = run.run_id
+        self.path = (
+            Path(review_dir)
+            / "pursuits"
+            / assess_client_storage_key(run.client_name)
+            / (self.empty.scope + ".json")
+        )
+
+    def read(self) -> Memory:
+        try:
+            raw = self.path.read_bytes()
+        except FileNotFoundError:
+            return self.empty
+        book = Memory.model_validate_json(raw)
+        if book.client != self.empty.client or book.scope != self.empty.scope:
+            raise ValueError("The pursuit file belongs to a different client or scope.")
+        return book
+
+    def append(
+        self, observation: Observation, *, ae: str, decision, today: date, revision: str
+    ) -> Memory:
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with self.path.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            book = self.read()
+            if revision != book.revision:
+                raise Conflict("The feedback changed. Reload the latest play before saving.")
+            origin_id, origin_agency = decision.id, decision.agency
+            if observation.kind == "withdraw":
+                # A scoped exclusion or relationship can still apply after the
+                # source decision has disappeared. Validate the displayed edge,
+                # then append the correction against its original identity.
+                original = next(
+                    (
+                        e
+                        for e in book.current(today)
+                        if e.id == observation.target_id and key(e.ae) == key(ae)
+                    ),
+                    None,
+                )
+                if not original:
+                    raise ValueError("The observation is unavailable.")
+                if original.decision_id != decision.id:
+                    same_agency = original.kind == "excluded" and key(original.agency) == key(
+                        decision.agency
+                    )
+                    same_route = original.kind in ACCESS and key(original.organization) in {
+                        key(org) for org in routes_for(decision, book.current(today), ae)
+                    }
+                    if not (same_agency or same_route):
+                        raise ValueError("The observation belongs to a different pursuit.")
+                    origin_id, origin_agency = original.decision_id, original.agency
+            new = book.record(
+                observation,
+                ae=ae,
+                decision_id=origin_id,
+                agency=origin_agency,
+                run_id=self.run_id,
+                today=today,
+            )
+            if new is not book:
+                atomic_write_json(self.path, new.model_dump(mode="json"))
+            return new
